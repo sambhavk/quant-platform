@@ -17,6 +17,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.exceptions.trained_model_missing_error import TrainedModelMissingError
+from app.models.api.artifact_location import ArtifactLocation
+from app.models.api.stored_artifact import StoredArtifact
 from app.models.api.trained_model_record import TrainedModelRecord
 from app.models.orm.trained_model import TrainedModel
 from app.repositories.trained_model_repository import TrainedModelRepository
@@ -57,6 +59,22 @@ class PostgresTrainedModelRepository(TrainedModelRepository):
         with self._session_factory() as session:
             row = session.execute(statement).one_or_none()
         return None if row is None else self._to_record(row)
+
+    def list_stored_artifacts(self) -> tuple[StoredArtifact, ...]:
+        statement = select(
+            TrainedModel.id, TrainedModel.artifact_path, TrainedModel.artifact_sha256
+        ).order_by(TrainedModel.id)
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            StoredArtifact(
+                trained_model_id=row.id,
+                location=ArtifactLocation(
+                    relative_path=row.artifact_path, sha256=row.artifact_sha256
+                ),
+            )
+            for row in rows
+        )
 
     def get(self, trained_model_id: int) -> TrainedModelRecord:
         statement = select(*_MODEL_COLUMNS).where(TrainedModel.id == trained_model_id)

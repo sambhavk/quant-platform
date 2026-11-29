@@ -49,6 +49,8 @@ REASON_DIGEST_MISMATCH: Final = "digest_mismatch"
 REASON_OUTSIDE_ARTIFACT_DIRECTORY: Final = "path_outside_artifact_directory"
 REASON_FILE_MISSING: Final = "artifact_file_missing"
 
+DIGEST_CHUNK_BYTES: Final = 1024 * 1024
+
 
 class FileSystemModelArtifactRepository(ModelArtifactRepository):
     def __init__(self, artifact_directory: Path) -> None:
@@ -80,12 +82,29 @@ class FileSystemModelArtifactRepository(ModelArtifactRepository):
         with numpy.load(BytesIO(payload), allow_pickle=False) as archive:
             return self._from_arrays(archive, location)
 
+    def list_relative_paths(self) -> tuple[str, ...]:
+        root = self._artifact_directory
+        if not root.is_dir():
+            return ()
+        return tuple(
+            sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+        )
+
+    def digest_of(self, relative_path: str) -> str | None:
+        path = self._path_inside_store(relative_path)
+        if path is None or not path.is_file():
+            return None
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            while chunk := handle.read(DIGEST_CHUNK_BYTES):
+                digest.update(chunk)
+        return digest.hexdigest()
+
     def _resolved_path(self, relative_path: str) -> Path:
         """A location is proved to stay inside the store before the filesystem
         is touched at all, for a read as much as for a write (S-14)."""
-        root = self._artifact_directory.resolve()
-        resolved = (root / relative_path).resolve()
-        if not resolved.is_relative_to(root):
+        resolved = self._path_inside_store(relative_path)
+        if resolved is None:
             raise ModelArtifactCorruptError(
                 details={
                     "relative_path": relative_path,
@@ -93,6 +112,13 @@ class FileSystemModelArtifactRepository(ModelArtifactRepository):
                 }
             )
         return resolved
+
+    def _path_inside_store(self, relative_path: str) -> Path | None:
+        """None rather than a raise, so a caller that only wants to know
+        whether the store owns the path is not made to catch (S-14)."""
+        root = self._artifact_directory.resolve()
+        resolved = (root / relative_path).resolve()
+        return resolved if resolved.is_relative_to(root) else None
 
     @staticmethod
     def _reject_digest_mismatch(payload: bytes, location: ArtifactLocation) -> None:

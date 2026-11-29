@@ -23,3 +23,15 @@ class ModelArtifactRepository(ABC):
     @abstractmethod
     def load(self, location: ArtifactLocation) -> TrainedArtifact:
         """Reads the artifact back, proving the bytes against the digest."""
+
+    @abstractmethod
+    def list_relative_paths(self) -> tuple[str, ...]:
+        """Every artifact the store holds, store-relative and sorted. The
+        reconciliation check of S-15.4 needs it to find a file no row
+        references, which no single location can reveal."""
+
+    @abstractmethod
+    def digest_of(self, relative_path: str) -> str | None:
+        """The digest of the stored bytes, or None when the store holds no
+        such artifact. It answers rather than raises because the check asks
+        about a path it already suspects is gone."""

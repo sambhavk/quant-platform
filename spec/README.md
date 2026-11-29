@@ -17,7 +17,7 @@
 | 00 | [Overview, requirements, architecture, decisions](00-overview.md) | S-1 summary, S-2 requirements `R-1`…`R-21` with the traceability table, S-3 assumptions, S-4 architecture and repository layout, S-5 design decisions `D-1`…`D-17` |
 | 01 | [Extension points](01-extensibility.md) | S-24 — every pluggable entity, its abstraction, its registry, and the exact steps to add a member. Read this before adding an exchange, indicator, model, cost model, metric or job type |
 | 02 | [Infrastructure, configuration, constants](02-infra-and-config.md) | S-11 — docker-compose, Makefile, dependencies, every environment setting and every constants module |
-| 03 | [Data model and migrations](03-data-model.md) | S-7 — eleven tables with columns, constraints, indexes, `ON DELETE` rules, and the five Alembic revisions |
+| 03 | [Data model and migrations](03-data-model.md) | S-7 — fourteen tables with columns, constraints, indexes, `ON DELETE` rules, and the five Alembic revisions |
 | 04 | [Backend: exchanges, market data, persistence](04-backend-market-data.md) | S-6.0 exchange adapter, S-6.1 bootstrap, S-6.2 price vendor, S-6.3 calendar and sync, S-6.4 bar repository |
 | 05 | [Backend: indicators, learners, labeling, parameters](05-backend-research.md) | S-6.5 indicators, S-6.6 the four model families, S-6.7 labeling and discretization, S-6.8 parameter resolution, S-6.8d the deferred optimizer |
 | 06 | [Backend: strategies, simulation, metrics, orchestration](06-backend-strategy-engine.md) | S-6.9 manual rules, S-6.10 ML strategy, S-6.11 trade builder, S-6.12 costs, S-6.13 simulator, S-6.14 metrics, S-6.15 benchmark, S-6.16 orchestrator, S-6.17 training data and artifacts, S-6.21 periods, S-6.22 … S-6.23 hyperparameter search, S-6.24 confirmed fit |

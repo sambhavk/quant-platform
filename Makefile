@@ -41,7 +41,7 @@ test: ## Run the backend suite
 	cd $(BACKEND) && uv run pytest -q
 
 check: ## The gate: format, lint, types, layering, tests
-	cd $(BACKEND) && uv run ruff format --check . && uv run ruff check . && uv run mypy app && uv run lint-imports && uv run pytest -q
+	cd $(BACKEND) && uv run ruff format --check . && uv run ruff check . && uv run mypy app && uv run lint-imports && uv run alembic check && uv run pytest tests/unit tests/integration tests/api -q
 
 fmt: ## Format and auto-fix
 	cd $(BACKEND) && uv run ruff format . && uv run ruff check --fix .

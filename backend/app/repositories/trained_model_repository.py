@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from app.models.api.stored_artifact import StoredArtifact
 from app.models.api.trained_model_record import TrainedModelRecord
 
 
@@ -24,3 +25,9 @@ class TrainedModelRepository(ABC):
 
     @abstractmethod
     def list_for_version(self, strategy_version_id: int) -> tuple[TrainedModelRecord, ...]: ...
+
+    @abstractmethod
+    def list_stored_artifacts(self) -> tuple[StoredArtifact, ...]:
+        """Every row's artifact location, by id. The reconciliation check of
+        S-15.4 needs the whole table at once and none of the fitted detail a
+        TrainedModelRecord carries."""
