@@ -19,3 +19,11 @@ INSTRUMENT_KINDS: Final[tuple[str, ...]] = (INSTRUMENT_KIND_EQUITY, INSTRUMENT_K
 
 TIMEFRAME_DAILY: Final = "1d"
 VENDOR_KEY_YFINANCE: Final = "yfinance"
+
+# The run periods (S-6.21). A closed design domain, not a plugin key: it keeps
+# its database CHECK and a fourth value would change what every stored run
+# means (S-24.18).
+PERIOD_TRAINING: Final = "training"
+PERIOD_VALIDATION: Final = "validation"
+PERIOD_TEST: Final = "test"
+ORDERED_PERIODS: Final[tuple[str, ...]] = (PERIOD_TRAINING, PERIOD_VALIDATION, PERIOD_TEST)

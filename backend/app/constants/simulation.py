@@ -4,9 +4,9 @@ The default cost-model key lives on the exchange adapter, not here: which
 venue a cost model belongs to is a property of the venue.
 
 The India statutory rates are scalars here and are assembled into the
-IndiaCostRates record in app/domain/simulation/india_cost_rates.py, because
-app/constants must not import a domain type (the import-linter contract in
-pyproject.toml). Every rate carries the line naming what it models; the whole
+IndiaCostRates record in app/models/api/india_cost_rates.py, because
+app/constants must not import a model or a domain type (the import-linter
+contract in pyproject.toml). Every rate carries the line naming what it models; the whole
 table is overridable per run through cost_model_overrides (S-8.6), so a stale
 statutory rate is a configuration change, not a code change.
 """
@@ -33,11 +33,6 @@ DEFAULT_POSITION_SIZER_KEY: Final = "fixed_capital_fraction"
 DEFAULT_BENCHMARK_POLICY_KEY: Final = "buy_and_hold"
 COST_MODEL_KEY_INDIA_EQUITY: Final = "india_equity"
 COST_MODEL_KEY_FLAT_ML4T: Final = "flat_ml4t"
-
-PERIOD_TRAINING: Final = "training"
-PERIOD_VALIDATION: Final = "validation"
-PERIOD_TEST: Final = "test"
-ORDERED_PERIODS: Final[tuple[str, ...]] = (PERIOD_TRAINING, PERIOD_VALIDATION, PERIOD_TEST)
 
 TRADE_SIDE_BUY: Final = "buy"
 TRADE_SIDE_SELL: Final = "sell"
@@ -76,3 +71,64 @@ DEFAULT_IMPACT_FRACTION: Final = Decimal("0.0005")
 # For the ML4T parity test only (AC-sim-5).
 FLAT_COMMISSION_ML4T: Final = Decimal("9.95")
 FLAT_IMPACT_ML4T: Final = Decimal("0.005")
+
+
+# --- registry member keys (S-24.12, S-24.14, S-24.15) ---------------------
+IMPACT_MODEL_KEY_PROPORTIONAL: Final = DEFAULT_IMPACT_MODEL_KEY
+POSITION_SIZER_KEY_FIXED_CAPITAL_FRACTION: Final = DEFAULT_POSITION_SIZER_KEY
+POSITION_SIZER_KEY_FIXED_SHARES: Final = "fixed_shares"
+BENCHMARK_POLICY_KEY_BUY_AND_HOLD: Final = DEFAULT_BENCHMARK_POLICY_KEY
+
+COST_MODEL_LABEL_INDIA_EQUITY: Final = "India cash equity (delivery)"
+COST_MODEL_LABEL_FLAT_ML4T: Final = "Flat commission (ML4T parity)"
+IMPACT_MODEL_LABEL_PROPORTIONAL: Final = "Proportional to notional"
+POSITION_SIZER_LABEL_FIXED_CAPITAL_FRACTION: Final = "Fixed fraction of capital"
+POSITION_SIZER_LABEL_FIXED_SHARES: Final = "Fixed share count"
+
+# --- configurable parameters of the simulation members --------------------
+PARAMETER_IMPACT_FRACTION: Final = "impact_fraction"
+PARAMETER_IMPACT_FRACTION_LABEL: Final = "Impact fraction of notional"
+PARAMETER_CAPITAL_FRACTION: Final = "capital_fraction"
+PARAMETER_CAPITAL_FRACTION_LABEL: Final = "Fraction of capital per position"
+PARAMETER_ROUND_LOT: Final = "round_lot"
+PARAMETER_ROUND_LOT_LABEL: Final = "Round lot size"
+PARAMETER_SHARES: Final = "shares"
+PARAMETER_SHARES_LABEL: Final = "Shares per position"
+
+MINIMUM_IMPACT_FRACTION: Final = 0.0
+MAXIMUM_IMPACT_FRACTION: Final = 0.1
+MINIMUM_CAPITAL_FRACTION: Final = 0.01
+MAXIMUM_CAPITAL_FRACTION: Final = 1.0
+MINIMUM_ROUND_LOT: Final = 1
+MAXIMUM_ROUND_LOT: Final = 10_000
+MINIMUM_SIZER_SHARES: Final = 1
+MAXIMUM_SIZER_SHARES: Final = 10_000_000
+
+DEFAULT_CAPITAL_FRACTION: Final = Decimal("1.0")
+DEFAULT_ROUND_LOT: Final = 1
+# The ML4T p8 POSITION_SIZE, kept as the fixed-share default so an ML4T
+# result reproduces without the caller restating the number (AC-sim-5).
+DEFAULT_FIXED_SHARES: Final = 1000
+
+# --- SimulationResult frame and series shapes (S-6.13) -------------------
+PORTFOLIO_VALUE_SERIES_NAME: Final = "portfolio_value"
+CASH_SERIES_NAME: Final = "cash"
+TRADE_LOG_COLUMN_TRADE_DATE: Final = "trade_date"
+TRADE_LOG_COLUMN_SYMBOL: Final = "symbol"
+TRADE_LOG_COLUMN_SIDE: Final = "side"
+TRADE_LOG_COLUMN_SHARES: Final = "shares"
+TRADE_LOG_COLUMN_PRICE: Final = "price"
+TRADE_LOG_COLUMN_COST_TOTAL: Final = "cost_total"
+TRADE_LOG_COLUMN_CASH_AFTER: Final = "cash_after"
+TRADE_LOG_COLUMN_POSITION_AFTER: Final = "position_after"
+TRADE_LOG_COLUMNS: Final[tuple[str, ...]] = (
+    TRADE_LOG_COLUMN_TRADE_DATE,
+    TRADE_LOG_COLUMN_SYMBOL,
+    TRADE_LOG_COLUMN_SIDE,
+    TRADE_LOG_COLUMN_SHARES,
+    TRADE_LOG_COLUMN_PRICE,
+    TRADE_LOG_COLUMN_COST_TOTAL,
+    TRADE_LOG_COLUMN_CASH_AFTER,
+    TRADE_LOG_COLUMN_POSITION_AFTER,
+)
+BENCHMARK_POLICY_LABEL_BUY_AND_HOLD: Final = "Buy and hold the benchmark index"

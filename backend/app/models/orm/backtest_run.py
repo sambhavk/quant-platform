@@ -25,8 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.constants.market import TIMEFRAME_DAILY
-from app.constants.simulation import ORDERED_PERIODS
+from app.constants.market import ORDERED_PERIODS, TIMEFRAME_DAILY
 from app.models.orm.base import Base, IdentityMixin, TimestampMixin
 
 CAPITAL_PRECISION = 18
