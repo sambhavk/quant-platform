@@ -23,5 +23,13 @@ class LabelBuilderRegistry:
     def all(self) -> tuple[LabelBuilder, ...]:
         return tuple(self._builders.values())
 
+    def build(self, key: str, parameters: dict[str, object]) -> LabelBuilder:
+        """A registered member is a prototype carrying its defaults; a strategy
+        version's own resolved parameters make a new one of the same type. This
+        keeps one registry rather than a second key-to-class map that could
+        drift from it."""
+        prototype = self.get(key)
+        return type(prototype)(**parameters)
+
 
 LABEL_BUILDER_REGISTRY = LabelBuilderRegistry()

@@ -1,0 +1,304 @@
+"""Backtest runs and their two child tables in Postgres (S-6.16.3, S-7.7,
+S-7.8).
+
+One period is one transaction: the run row, its equity curve and its trade log
+commit together, so a reader never sees a run row whose curve is half written,
+and a failure in the third period leaves the first two readable rather than
+rolling back work the user can use.
+
+The six promoted metric columns are derived here from the metrics document that
+the same statement writes, never taken from the caller separately: a row whose
+sharpe_ratio column disagrees with metrics['sharpe_ratio'] is the defect this
+shape exists to make impossible (S-7.7). The equity curve is inserted with
+executemany in batches of EQUITY_INSERT_BATCH_SIZE (S-7.8).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
+from decimal import Decimal
+from typing import Any, Final
+
+import pandas as pd
+from sqlalchemy import case, insert, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.constants.market import ORDERED_PERIODS
+from app.constants.simulation import (
+    EQUITY_INSERT_BATCH_SIZE,
+    METRIC_KEY_FINAL_VALUE,
+    PROMOTED_METRIC_KEYS,
+    TRADE_LOG_COLUMN_CASH_AFTER,
+    TRADE_LOG_COLUMN_COST_TOTAL,
+    TRADE_LOG_COLUMN_POSITION_AFTER,
+    TRADE_LOG_COLUMN_PRICE,
+    TRADE_LOG_COLUMN_SHARES,
+    TRADE_LOG_COLUMN_SIDE,
+    TRADE_LOG_COLUMN_SYMBOL,
+    TRADE_LOG_COLUMN_TRADE_DATE,
+)
+from app.domain.metrics.performance_metrics import PerformanceMetrics
+from app.exceptions.run_not_found_error import RunNotFoundError
+from app.exceptions.unknown_symbol_error import UnknownSymbolError
+from app.models.api.backtest_run_row import BacktestRunRow
+from app.models.api.period_outcome import PeriodOutcome
+from app.models.orm.backtest_equity_point import BacktestEquityPoint
+from app.models.orm.backtest_run import BacktestRun
+from app.models.orm.backtest_trade import BacktestTrade
+from app.models.orm.symbol import Symbol
+from app.repositories.backtest_run_repository import BacktestRunRepository
+
+BENCHMARK_COLUMN_PREFIX: Final = "benchmark_"
+BENCHMARK_PROMOTED_METRIC_KEYS: Final[tuple[str, ...]] = tuple(
+    key for key in PROMOTED_METRIC_KEYS if key != METRIC_KEY_FINAL_VALUE
+)
+
+EQUITY_COLUMN_TRADE_DATE: Final = "trade_date"
+EQUITY_COLUMN_PORTFOLIO_VALUE: Final = "portfolio_value"
+EQUITY_COLUMN_BENCHMARK_VALUE: Final = "benchmark_value"
+EQUITY_COLUMN_CASH: Final = "cash"
+EQUITY_COLUMN_DRAWDOWN: Final = "drawdown"
+EQUITY_DECIMAL_COLUMNS: Final[tuple[str, ...]] = (
+    EQUITY_COLUMN_PORTFOLIO_VALUE,
+    EQUITY_COLUMN_BENCHMARK_VALUE,
+    EQUITY_COLUMN_CASH,
+)
+TRADE_COLUMN_COST_BREAKDOWN: Final = "cost_breakdown"
+
+_RUN_COLUMNS = (
+    BacktestRun.id,
+    BacktestRun.run_group_id,
+    BacktestRun.strategy_version_id,
+    BacktestRun.trained_model_id,
+    BacktestRun.job_id,
+    BacktestRun.period,
+    BacktestRun.start_date,
+    BacktestRun.end_date,
+    BacktestRun.starting_capital,
+    BacktestRun.exchange_id,
+    BacktestRun.timeframe,
+    BacktestRun.cost_model_key,
+    BacktestRun.cost_model_config,
+    BacktestRun.impact_model_key,
+    BacktestRun.position_sizer_key,
+    BacktestRun.benchmark_policy_key,
+    BacktestRun.seed,
+    BacktestRun.metrics,
+    BacktestRun.benchmark_metrics,
+    BacktestRun.trade_count,
+    BacktestRun.total_cost,
+    BacktestRun.created_at,
+)
+
+
+def _as_date(value: Any) -> date:
+    """A frame column may carry a date or a datetime64, and both tables store a
+    plain date."""
+    converted: date = pd.to_datetime(value).date()
+    return converted
+
+
+class PostgresBacktestRunRepository(BacktestRunRepository):
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    # --- writes ------------------------------------------------------------
+
+    def save_period(self, header: BacktestRunRow, outcome: PeriodOutcome) -> int:
+        with self._session_factory() as session:
+            run = BacktestRun(
+                run_group_id=header.run_group_id,
+                strategy_version_id=header.strategy_version_id,
+                trained_model_id=header.trained_model_id,
+                job_id=header.job_id,
+                period=header.period,
+                start_date=header.start_date,
+                end_date=header.end_date,
+                starting_capital=header.starting_capital,
+                exchange_id=header.exchange_id,
+                timeframe=header.timeframe,
+                cost_model_key=header.cost_model_key,
+                cost_model_config=header.cost_model_config,
+                impact_model_key=header.impact_model_key,
+                position_sizer_key=header.position_sizer_key,
+                benchmark_policy_key=header.benchmark_policy_key,
+                seed=header.seed,
+                metrics=dict(outcome.metrics.values),
+                benchmark_metrics=dict(outcome.benchmark_metrics.values),
+                trade_count=outcome.trade_count,
+                total_cost=outcome.total_cost,
+                **self._promoted_columns(outcome.metrics),
+                **self._benchmark_promoted_columns(outcome.benchmark_metrics),
+            )
+            session.add(run)
+            session.flush()
+            backtest_run_id = run.id
+            self._insert_equity(session, backtest_run_id, outcome.equity)
+            self._insert_trades(session, backtest_run_id, header.exchange_id, outcome.trades)
+            session.commit()
+        return backtest_run_id
+
+    # --- reads -------------------------------------------------------------
+
+    def get(self, backtest_run_id: int) -> BacktestRunRow:
+        statement = select(*_RUN_COLUMNS).where(BacktestRun.id == backtest_run_id)
+        with self._session_factory() as session:
+            row = session.execute(statement).one_or_none()
+        if row is None:
+            raise RunNotFoundError(details={"backtest_run_id": backtest_run_id})
+        return self._to_row(row)
+
+    def list_by_group(self, run_group_id: uuid.UUID) -> tuple[BacktestRunRow, ...]:
+        period_order = case(
+            {period: index for index, period in enumerate(ORDERED_PERIODS)},
+            value=BacktestRun.period,
+        )
+        statement = (
+            select(*_RUN_COLUMNS)
+            .where(BacktestRun.run_group_id == run_group_id)
+            .order_by(period_order)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(self._to_row(row) for row in rows)
+
+    # --- helpers -----------------------------------------------------------
+
+    @staticmethod
+    def _promoted_columns(metrics: PerformanceMetrics) -> dict[str, float]:
+        return {key: metrics.value_of(key) for key in PROMOTED_METRIC_KEYS}
+
+    @staticmethod
+    def _benchmark_promoted_columns(metrics: PerformanceMetrics) -> dict[str, float]:
+        return {
+            f"{BENCHMARK_COLUMN_PREFIX}{key}": metrics.value_of(key)
+            for key in BENCHMARK_PROMOTED_METRIC_KEYS
+        }
+
+    @classmethod
+    def _insert_equity(cls, session: Session, backtest_run_id: int, equity: pd.DataFrame) -> None:
+        rows = cls._equity_rows(backtest_run_id, equity)
+        for batch in cls._batched(rows, EQUITY_INSERT_BATCH_SIZE):
+            session.execute(insert(BacktestEquityPoint), batch)
+
+    @staticmethod
+    def _equity_rows(backtest_run_id: int, equity: pd.DataFrame) -> list[dict[str, Any]]:
+        if equity.empty:
+            return []
+        frame = (
+            equity
+            if EQUITY_COLUMN_TRADE_DATE in equity.columns
+            else equity.rename_axis(EQUITY_COLUMN_TRADE_DATE).reset_index()
+        )
+        return [
+            {
+                "backtest_run_id": backtest_run_id,
+                EQUITY_COLUMN_TRADE_DATE: _as_date(row[EQUITY_COLUMN_TRADE_DATE]),
+                EQUITY_COLUMN_PORTFOLIO_VALUE: Decimal(str(row[EQUITY_COLUMN_PORTFOLIO_VALUE])),
+                EQUITY_COLUMN_BENCHMARK_VALUE: Decimal(str(row[EQUITY_COLUMN_BENCHMARK_VALUE])),
+                EQUITY_COLUMN_CASH: Decimal(str(row[EQUITY_COLUMN_CASH])),
+                EQUITY_COLUMN_DRAWDOWN: float(row[EQUITY_COLUMN_DRAWDOWN]),
+            }
+            for _, row in frame.iterrows()
+        ]
+
+    @classmethod
+    def _insert_trades(
+        cls, session: Session, backtest_run_id: int, exchange_id: int, trades: pd.DataFrame
+    ) -> None:
+        if trades.empty:
+            return
+        symbol_ids = cls._resolve_symbol_ids(
+            session, exchange_id, trades[TRADE_LOG_COLUMN_SYMBOL].unique().tolist()
+        )
+        has_breakdown = TRADE_COLUMN_COST_BREAKDOWN in trades.columns
+        rows = [
+            {
+                "backtest_run_id": backtest_run_id,
+                TRADE_LOG_COLUMN_TRADE_DATE: _as_date(row[TRADE_LOG_COLUMN_TRADE_DATE]),
+                "symbol_id": symbol_ids[str(row[TRADE_LOG_COLUMN_SYMBOL])],
+                TRADE_LOG_COLUMN_SIDE: str(row[TRADE_LOG_COLUMN_SIDE]),
+                TRADE_LOG_COLUMN_SHARES: int(row[TRADE_LOG_COLUMN_SHARES]),
+                TRADE_LOG_COLUMN_PRICE: Decimal(str(row[TRADE_LOG_COLUMN_PRICE])),
+                TRADE_LOG_COLUMN_COST_TOTAL: Decimal(str(row[TRADE_LOG_COLUMN_COST_TOTAL])),
+                TRADE_COLUMN_COST_BREAKDOWN: dict(row[TRADE_COLUMN_COST_BREAKDOWN])
+                if has_breakdown
+                else {},
+                TRADE_LOG_COLUMN_CASH_AFTER: Decimal(str(row[TRADE_LOG_COLUMN_CASH_AFTER])),
+                TRADE_LOG_COLUMN_POSITION_AFTER: int(row[TRADE_LOG_COLUMN_POSITION_AFTER]),
+            }
+            for _, row in trades.iterrows()
+        ]
+        session.execute(insert(BacktestTrade), rows)
+
+    @staticmethod
+    def _resolve_symbol_ids(
+        session: Session, exchange_id: int, symbols: list[Any]
+    ) -> Mapping[str, int]:
+        names = [str(symbol) for symbol in symbols]
+        statement = select(Symbol.symbol, Symbol.id).where(
+            Symbol.exchange_id == exchange_id, Symbol.symbol.in_(names)
+        )
+        resolved: Mapping[str, int] = dict(session.execute(statement).all())
+        missing = [name for name in names if name not in resolved]
+        if missing:
+            raise UnknownSymbolError(details={"symbols": missing, "exchange_id": exchange_id})
+        return resolved
+
+    @staticmethod
+    def _batched(rows: list[dict[str, Any]], size: int) -> Iterator[list[dict[str, Any]]]:
+        for start in range(0, len(rows), size):
+            yield rows[start : start + size]
+
+    @staticmethod
+    def _to_row(row: Sequence[Any]) -> BacktestRunRow:
+        (
+            backtest_run_id,
+            run_group_id,
+            strategy_version_id,
+            trained_model_id,
+            job_id,
+            period,
+            start_date,
+            end_date,
+            starting_capital,
+            exchange_id,
+            timeframe,
+            cost_model_key,
+            cost_model_config,
+            impact_model_key,
+            position_sizer_key,
+            benchmark_policy_key,
+            seed,
+            metrics,
+            benchmark_metrics,
+            trade_count,
+            total_cost,
+            created_at,
+        ) = row
+        return BacktestRunRow(
+            run_group_id=run_group_id,
+            strategy_version_id=strategy_version_id,
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            starting_capital=starting_capital,
+            exchange_id=exchange_id,
+            timeframe=timeframe,
+            cost_model_key=cost_model_key,
+            cost_model_config=cost_model_config,
+            impact_model_key=impact_model_key,
+            position_sizer_key=position_sizer_key,
+            benchmark_policy_key=benchmark_policy_key,
+            seed=seed,
+            trained_model_id=trained_model_id,
+            job_id=job_id,
+            id=backtest_run_id,
+            created_at=created_at,
+            metrics=metrics,
+            benchmark_metrics=benchmark_metrics,
+            trade_count=trade_count,
+            total_cost=total_cost,
+        )
