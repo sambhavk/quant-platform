@@ -98,6 +98,25 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "no venue knowledge outside the exchange adapter"
+type = "forbidden"
+source_modules = [
+    "app.domain.indicators",
+    "app.domain.learners",
+    "app.domain.search",
+    "app.domain.labeling",
+    "app.domain.strategies",
+    "app.domain.simulation",
+    "app.domain.metrics",
+    "app.domain.export",
+    "app.domain.market",
+    "app.services",
+    "app.repositories",
+    "app.routers",
+]
+forbidden_modules = ["app.constants.exchanges"]
+
+[[tool.importlinter.contracts]]
 name = "constants and exceptions depend on nothing in app"
 type = "forbidden"
 source_modules = ["app.constants", "app.exceptions"]

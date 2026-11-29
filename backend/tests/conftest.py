@@ -12,8 +12,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.postgres import PostgresContainer
+
+from app.constants.market import VENDOR_KEY_YFINANCE
+from app.domain.exchanges.exchange_settings import ExchangeSettings
+from app.domain.exchanges.nse_exchange_adapter import NseExchangeAdapter
+from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 POSTGRES_IMAGE = "postgres:16-alpine"
@@ -21,6 +26,10 @@ DATABASE_URL_ENV = "QP_DATABASE_URL"
 TEST_NAMESPACE_ENV = "TEST_NAMESPACE"
 DEFAULT_TEST_NAMESPACE = "local"
 SQLALCHEMY_DRIVER = "postgresql+psycopg"
+CALENDAR_SOURCE_SYMBOL = "^NSEI"
+TRADING_DAYS_PER_YEAR = 252
+SEEDED_SYMBOL = "RELIANCE"
+SEEDED_VENDOR_SYMBOL = "RELIANCE.NS"
 
 
 def test_namespace() -> str:
@@ -76,3 +85,68 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@pytest.fixture(scope="session")
+def session_factory(migrated_engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(bind=migrated_engine, expire_on_commit=False, future=True)
+
+
+@pytest.fixture(scope="session")
+def exchange_adapter() -> NseExchangeAdapter:
+    """The real adapter, constructed from an ExchangeSettings record rather
+    than the environment, so a unit case needs no .env."""
+    return NseExchangeAdapter(
+        ExchangeSettings(
+            calendar_source_symbol=CALENDAR_SOURCE_SYMBOL,
+            benchmark_symbol=CALENDAR_SOURCE_SYMBOL,
+            trading_days_per_year=TRADING_DAYS_PER_YEAR,
+        )
+    )
+
+
+@pytest.fixture
+def bar_repository(
+    session_factory: sessionmaker[Session], exchange_adapter: NseExchangeAdapter
+) -> PostgresDailyBarRepository:
+    return PostgresDailyBarRepository(session_factory, exchange_adapter)
+
+
+@pytest.fixture
+def clean_market_data(migrated_engine: Engine) -> Iterator[None]:
+    """Market-data rows are deleted before and after each case, so ingestion
+    counts are the case's own and not a predecessor's."""
+    _truncate_market_data(migrated_engine)
+    yield
+    _truncate_market_data(migrated_engine)
+
+
+def _truncate_market_data(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM daily_bars"))
+        connection.execute(text("DELETE FROM trading_days"))
+        connection.execute(text("DELETE FROM symbols"))
+
+
+@pytest.fixture
+def seeded_symbol(
+    migrated_engine: Engine, clean_market_data: None, exchange_adapter: NseExchangeAdapter
+) -> int:
+    with migrated_engine.begin() as connection:
+        exchange_id = connection.execute(
+            text("SELECT id FROM exchanges WHERE key = :key"), {"key": exchange_adapter.key}
+        ).scalar_one()
+        return int(
+            connection.execute(
+                text(
+                    "INSERT INTO symbols (symbol, vendor_symbol, exchange_id, vendor_key) "
+                    "VALUES (:symbol, :vendor_symbol, :exchange_id, :vendor_key) RETURNING id"
+                ),
+                {
+                    "symbol": SEEDED_SYMBOL,
+                    "vendor_symbol": SEEDED_VENDOR_SYMBOL,
+                    "exchange_id": exchange_id,
+                    "vendor_key": VENDOR_KEY_YFINANCE,
+                },
+            ).scalar_one()
+        )

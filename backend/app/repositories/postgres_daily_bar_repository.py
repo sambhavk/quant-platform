@@ -1,0 +1,214 @@
+"""Daily bars in Postgres (S-6.4).
+
+Every query selects explicit columns; there is no SELECT * and no SQL built by
+string formatting, which is the injection control of S-14. The exchange
+adapter is a constructor argument rather than a module constant, so the
+denormalized exchange_id and the calendar's provenance symbol come from the
+venue the caller resolved.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+
+import pandas as pd
+from sqlalchemy import func, select, text
+from sqlalchemy import or_ as sa_or
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.constants.market import CLOSE_COLUMN, DATE_INDEX_NAME, PRICE_COLUMNS
+from app.domain.exchanges.exchange_adapter import ExchangeAdapter
+from app.domain.market.timeframe import Timeframe
+from app.exceptions.missing_bar_data_error import MissingBarDataError
+from app.exceptions.unknown_exchange_error import UnknownExchangeError
+from app.exceptions.unknown_symbol_error import UnknownSymbolError
+from app.models.api.bar_coverage import BarCoverage
+from app.models.api.bar_upsert_result import BarUpsertResult
+from app.models.orm.daily_bar import DailyBar
+from app.models.orm.exchange import Exchange
+from app.models.orm.symbol import Symbol
+from app.models.orm.trading_day import TradingDay
+from app.repositories.bar_repository import BarRepository
+
+UPSERT_COLUMNS = ("open", "high", "low", "close", "volume", "is_filled")
+# Postgres sets xmax to zero on a row the statement inserted and to the
+# updating transaction id on a row it updated, which is how one upsert
+# reports its inserts and its updates separately.
+WAS_INSERTED = text("(xmax = 0) AS was_inserted")
+IS_FILLED_COLUMN = "is_filled"
+
+
+class PostgresDailyBarRepository(BarRepository):
+    def __init__(self, session_factory: sessionmaker[Session], exchange: ExchangeAdapter) -> None:
+        self._session_factory = session_factory
+        self._exchange = exchange
+        self._exchange_id: int | None = None
+
+    @property
+    def timeframe(self) -> Timeframe:
+        return Timeframe.DAILY
+
+    # --- writes ------------------------------------------------------------
+
+    def upsert_bars(self, symbol_id: int, bars: pd.DataFrame) -> BarUpsertResult:
+        """ON CONFLICT DO UPDATE only where a value actually differs, so
+        re-running an unchanged range reports bars_updated = 0 (S-6.3)."""
+        if bars.empty:
+            return BarUpsertResult(bars_inserted=0, bars_updated=0)
+        with self._session_factory() as session:
+            exchange_id = self._resolve_exchange_id(session)
+            rows = self._bar_rows(symbol_id, exchange_id, bars)
+            statement = insert(DailyBar).values(rows)
+            excluded = statement.excluded
+            differs = sa_or(
+                *[
+                    DailyBar.__table__.c[column].is_distinct_from(excluded[column])
+                    for column in UPSERT_COLUMNS
+                ]
+            )
+            upsert = statement.on_conflict_do_update(
+                index_elements=[DailyBar.symbol_id, DailyBar.trade_date],
+                set_={column: excluded[column] for column in UPSERT_COLUMNS}
+                | {"updated_at": func.now()},
+                where=differs,
+            ).returning(DailyBar.trade_date, WAS_INSERTED)
+            touched = session.execute(upsert).all()
+            session.commit()
+        inserted = sum(1 for _, was_inserted in touched if was_inserted)
+        return BarUpsertResult(bars_inserted=inserted, bars_updated=len(touched) - inserted)
+
+    def insert_trading_days(self, trade_dates: list[date]) -> int:
+        if not trade_dates:
+            return 0
+        with self._session_factory() as session:
+            exchange_id = self._resolve_exchange_id(session)
+            statement = (
+                insert(TradingDay)
+                .values(
+                    [
+                        {
+                            "exchange_id": exchange_id,
+                            "trade_date": trade_date,
+                            "source_symbol": self._exchange.calendar_source_symbol,
+                        }
+                        for trade_date in sorted(set(trade_dates))
+                    ]
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[TradingDay.exchange_id, TradingDay.trade_date]
+                )
+                .returning(TradingDay.trade_date)
+            )
+            inserted = len(session.execute(statement).all())
+            session.commit()
+        return inserted
+
+    # --- reads -------------------------------------------------------------
+
+    def get_trading_days(self, start_date: date, end_date: date) -> list[date]:
+        with self._session_factory() as session:
+            exchange_id = self._resolve_exchange_id(session)
+            statement = (
+                select(TradingDay.trade_date)
+                .where(
+                    TradingDay.exchange_id == exchange_id,
+                    TradingDay.trade_date >= start_date,
+                    TradingDay.trade_date <= end_date,
+                )
+                .order_by(TradingDay.trade_date)
+            )
+            return list(session.scalars(statement).all())
+
+    def get_close_series(self, symbol: str, start_date: date, end_date: date) -> pd.Series:
+        frame = self.get_bar_frame(symbol, start_date, end_date, (CLOSE_COLUMN,))
+        series = frame[CLOSE_COLUMN].astype(float)
+        series.name = symbol
+        return series
+
+    def get_bar_frame(
+        self, symbol: str, start_date: date, end_date: date, columns: tuple[str, ...]
+    ) -> pd.DataFrame:
+        unknown = [column for column in columns if column not in PRICE_COLUMNS]
+        if unknown:
+            raise MissingBarDataError(details={"symbol": symbol, "unknown_columns": unknown})
+        with self._session_factory() as session:
+            symbol_id = self._resolve_symbol_id(session, symbol)
+            selected = [DailyBar.trade_date, *[DailyBar.__table__.c[name] for name in columns]]
+            statement = (
+                select(*selected)
+                .where(
+                    DailyBar.symbol_id == symbol_id,
+                    DailyBar.trade_date >= start_date,
+                    DailyBar.trade_date <= end_date,
+                )
+                .order_by(DailyBar.trade_date)
+            )
+            rows: Sequence[object] = session.execute(statement).all()
+            calendar = self.get_trading_days(start_date, end_date)
+        if not rows:
+            raise MissingBarDataError(
+                details={
+                    "symbol": symbol,
+                    "start_date": str(start_date),
+                    "end_date": str(end_date),
+                }
+            )
+        frame = pd.DataFrame(rows, columns=[DATE_INDEX_NAME, *columns])
+        frame[DATE_INDEX_NAME] = pd.to_datetime(frame[DATE_INDEX_NAME])
+        frame = frame.set_index(DATE_INDEX_NAME).astype(float)
+        if calendar:
+            frame = frame.reindex(pd.DatetimeIndex(pd.to_datetime(pd.Series(calendar))))
+            frame.index.name = DATE_INDEX_NAME
+        return frame.ffill().bfill()
+
+    def get_symbol_coverage(self, symbol_id: int) -> BarCoverage:
+        with self._session_factory() as session:
+            statement = select(
+                func.min(DailyBar.trade_date),
+                func.max(DailyBar.trade_date),
+                func.count(DailyBar.trade_date),
+            ).where(DailyBar.symbol_id == symbol_id)
+            first_date, last_date, bar_count = session.execute(statement).one()
+        return BarCoverage(first_date=first_date, last_date=last_date, bar_count=bar_count)
+
+    # --- helpers -----------------------------------------------------------
+
+    def _resolve_exchange_id(self, session: Session) -> int:
+        if self._exchange_id is None:
+            statement = select(Exchange.id).where(Exchange.key == self._exchange.key)
+            resolved = session.scalars(statement).one_or_none()
+            if resolved is None:
+                raise UnknownExchangeError(details={"exchange_key": self._exchange.key})
+            self._exchange_id = resolved
+        return self._exchange_id
+
+    def _resolve_symbol_id(self, session: Session, symbol: str) -> int:
+        normalized = self._exchange.normalize_symbol(symbol)
+        statement = select(Symbol.id).where(
+            Symbol.exchange_id == self._resolve_exchange_id(session),
+            Symbol.symbol == normalized,
+        )
+        resolved = session.scalars(statement).one_or_none()
+        if resolved is None:
+            raise UnknownSymbolError(details={"symbol": symbol, "exchange": self._exchange.key})
+        return resolved
+
+    @staticmethod
+    def _bar_rows(symbol_id: int, exchange_id: int, bars: pd.DataFrame) -> list[dict[str, object]]:
+        is_filled_known = IS_FILLED_COLUMN in bars.columns
+        return [
+            {
+                "symbol_id": symbol_id,
+                "exchange_id": exchange_id,
+                "trade_date": index.date() if hasattr(index, "date") else index,
+                "open": float(row["open"]),
+                "high": float(row["high"]),
+                "low": float(row["low"]),
+                "close": float(row["close"]),
+                "volume": int(row["volume"]),
+                "is_filled": bool(row[IS_FILLED_COLUMN]) if is_filled_known else False,
+            }
+            for index, row in bars.iterrows()
+        ]
