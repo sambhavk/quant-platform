@@ -47,6 +47,19 @@ class QuantileDiscretizer(FeatureDiscretizer):
         self._edges = edges
         self._columns = tuple(str(column) for column in frame.columns)
 
+    def restore(self, edges: dict[str, np.ndarray]) -> None:
+        """Reinstate edges that were fitted earlier and stored with a model
+        artifact. A backtest must bin its features exactly as training did, so
+        the edges travel with the model rather than being refitted."""
+        self._edges = {column: np.asarray(values) for column, values in edges.items()}
+        self._columns = tuple(edges)
+
+    @property
+    def edges(self) -> dict[str, np.ndarray]:
+        if self._edges is None:
+            raise UnfittedDiscretizerError(details={"reason": "edges_before_fit"})
+        return dict(self._edges)
+
     def transform(self, frame: pd.DataFrame) -> pd.Series:
         if self._edges is None:
             raise UnfittedDiscretizerError(details={"reason": "transform_before_fit"})

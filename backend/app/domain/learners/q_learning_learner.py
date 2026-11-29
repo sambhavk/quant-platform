@@ -124,6 +124,18 @@ class QLearningLearner:
             dtype=float,
         )
 
+    @property
+    def fitted_q_table(self) -> numpy.ndarray:
+        """The fitted state a LearnerSerializer persists (S-6.17)."""
+        if not self._is_trained:
+            raise UntrainedLearnerError(details={"learner": LEARNER_KEY_Q_LEARNING})
+        return self.q_table
+
+    def restore_q_table(self, q_table: numpy.ndarray) -> None:
+        """Reinstates a trained table a LearnerSerializer read back (S-6.17)."""
+        self.q_table = numpy.asarray(q_table, dtype=float)
+        self._is_trained = True
+
     def _extract_states(self, points: numpy.ndarray) -> numpy.ndarray:
         states = numpy.asarray(points).ravel().astype(int)
         for state in states:

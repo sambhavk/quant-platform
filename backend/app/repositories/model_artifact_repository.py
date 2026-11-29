@@ -1,0 +1,25 @@
+"""Where a trained model's bytes are kept (S-6.17, S-24.8).
+
+The abstraction exists so an object store or a database blob is a drop-in
+replacement chosen in build_dependencies, not a key in a request: a user does
+not pick a storage backend per run. It writes and reads files only - the
+trained_models row is the fit service's job, which is why save hands back a
+location instead of an identifier.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+from app.models.api.artifact_location import ArtifactLocation
+from app.models.api.trained_artifact import TrainedArtifact
+
+
+class ModelArtifactRepository(ABC):
+    @abstractmethod
+    def save(self, artifact: TrainedArtifact, strategy_version_id: int) -> ArtifactLocation:
+        """Writes the artifact and returns its relative path and digest."""
+
+    @abstractmethod
+    def load(self, location: ArtifactLocation) -> TrainedArtifact:
+        """Reads the artifact back, proving the bytes against the digest."""

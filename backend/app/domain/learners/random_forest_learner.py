@@ -12,6 +12,9 @@ this file contributes a name, the defaults and nothing else.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import cast
+
 import numpy
 
 from app.constants.learners import (
@@ -59,3 +62,19 @@ class RandomForestLearner:
 
     def query_with_confidence(self, points: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
         return self._ensemble.query_with_confidence(points)
+
+    @property
+    def fitted_trees(self) -> tuple[numpy.ndarray, ...]:
+        """Every bag's flat tree array, the fitted state a serializer persists (S-6.17)."""
+        return tuple(cast(RandomTreeLearner, bag).fitted_tree for bag in self._ensemble.fitted_bags)
+
+    def restore_trees(self, trees: Sequence[numpy.ndarray]) -> None:
+        """Reinstates one bag per stored tree, in the stored order (S-6.17)."""
+        self._ensemble.restore_bags([self._restored_bag(tree) for tree in trees])
+
+    def _restored_bag(self, tree: numpy.ndarray) -> RandomTreeLearner:
+        bag = RandomTreeLearner(
+            leaf_size=self.leaf_size, task=self.task, random_state=self.random_state
+        )
+        bag.restore_tree(tree)
+        return bag

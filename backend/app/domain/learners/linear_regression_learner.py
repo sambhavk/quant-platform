@@ -36,6 +36,15 @@ class LinearRegressionLearner:
         coefficients = self._trained_coefficients()
         return numpy.asarray(points @ coefficients[:-1] + coefficients[-1])
 
+    @property
+    def fitted_coefficients(self) -> numpy.ndarray:
+        """The fitted state a LearnerSerializer persists (S-6.17)."""
+        return self._trained_coefficients()
+
+    def restore_coefficients(self, coefficients: numpy.ndarray) -> None:
+        """Reinstates the fitted state a LearnerSerializer read back (S-6.17)."""
+        self._coefficients = numpy.asarray(coefficients, dtype=float)
+
     def _trained_coefficients(self) -> numpy.ndarray:
         if self._coefficients is None:
             raise UntrainedLearnerError(details={"learner": LEARNER_KEY_LINEAR_REGRESSION})

@@ -10,7 +10,7 @@ accepted it and silently ignored it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 import numpy
@@ -61,6 +61,17 @@ class BaggingLearner:
         aggregated = self._aggregators[self.aggregation](bag_predictions)
         agreement = (bag_predictions == aggregated).mean(axis=BAG_AXIS)
         return aggregated, numpy.asarray(agreement)
+
+    @property
+    def fitted_bags(self) -> tuple[Learner, ...]:
+        """The trained bags a LearnerSerializer reads the ensemble from (S-6.17)."""
+        if not self._ensemble:
+            raise UntrainedLearnerError(details={"learner": LEARNER_NAME_BAGGING})
+        return tuple(self._ensemble)
+
+    def restore_bags(self, bags: Sequence[Learner]) -> None:
+        """Reinstates an ensemble a LearnerSerializer read back (S-6.17)."""
+        self._ensemble = list(bags)
 
     def _bag_predictions(self, points: numpy.ndarray) -> numpy.ndarray:
         if not self._ensemble:

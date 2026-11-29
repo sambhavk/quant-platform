@@ -57,6 +57,15 @@ class DecisionTreeLearner:
             predictions[point_index] = self._predict_one(tree, points[point_index])
         return predictions
 
+    @property
+    def fitted_tree(self) -> numpy.ndarray:
+        """The fitted state a LearnerSerializer persists (S-6.17)."""
+        return self._trained_tree()
+
+    def restore_tree(self, tree: numpy.ndarray) -> None:
+        """Reinstates the fitted state a LearnerSerializer read back (S-6.17)."""
+        self._tree = numpy.asarray(tree, dtype=float)
+
     def build_tree(self, data_x: numpy.ndarray, data_y: numpy.ndarray) -> numpy.ndarray:
         if data_x.shape[0] <= self.leaf_size:
             return self._make_leaf(self._leaf_prediction(data_y))
