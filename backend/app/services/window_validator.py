@@ -85,6 +85,42 @@ class WindowValidator:
             exchange_key,
         )
 
+    def validate_standalone_window(
+        self, start_date: date, end_date: date, exchange_key: str
+    ) -> None:
+        """A manual strategy has no stored periods, so its window is checked
+        on its own: ordered, both bounds real sessions, and long enough to
+        measure. There is nothing to purge against."""
+        if end_date <= start_date:
+            raise InvertedPeriodError(
+                details={
+                    "period": PERIOD_TEST,
+                    "start_date": str(start_date),
+                    "end_date": str(end_date),
+                    "exchange_key": exchange_key,
+                }
+            )
+        for bound_name, bound in (("start_date", start_date), ("end_date", end_date)):
+            if not self._calendar_service.get_trading_days(bound, bound):
+                raise NonTradingDayError(
+                    details={
+                        "period": PERIOD_TEST,
+                        "bound": bound_name,
+                        "date": str(bound),
+                        "exchange_key": exchange_key,
+                    }
+                )
+        sessions = len(self._calendar_service.get_trading_days(start_date, end_date))
+        if sessions < MINIMUM_PERIOD_TRADING_DAYS:
+            raise PeriodTooShortError(
+                details={
+                    "period": PERIOD_TEST,
+                    "trading_days": sessions,
+                    "minimum_period_trading_days": MINIMUM_PERIOD_TRADING_DAYS,
+                    "exchange_key": exchange_key,
+                }
+            )
+
     def sessions_after(self, earlier: date, later: date) -> int:
         """How many sessions later than `earlier` the date `later` is, counted
         on the stored calendar."""
