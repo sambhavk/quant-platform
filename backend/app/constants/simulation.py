@@ -1,0 +1,78 @@
+"""Execution, sizing, cost and metric constants (S-11.4).
+
+The default cost-model key lives on the exchange adapter, not here: which
+venue a cost model belongs to is a property of the venue.
+
+The India statutory rates are scalars here and are assembled into the
+IndiaCostRates record in app/domain/simulation/india_cost_rates.py, because
+app/constants must not import a domain type (the import-linter contract in
+pyproject.toml). Every rate carries the line naming what it models; the whole
+table is overridable per run through cost_model_overrides (S-8.6), so a stale
+statutory rate is a configuration change, not a code change.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Final
+
+EXECUTION_DELAY_DAYS: Final = 1
+ALLOW_SHORT_DEFAULT: Final = False
+ALLOW_NEGATIVE_CASH_DEFAULT: Final = False
+POSITION_STATES: Final[tuple[int, ...]] = (-1, 0, 1)
+ACTION_TO_POSITION: Final[tuple[int, ...]] = (-1, 0, 1)
+COST_DECIMAL_PLACES: Final = 4
+EQUITY_INSERT_BATCH_SIZE: Final = 2000
+MINIMUM_METRIC_BARS: Final = 2
+RISK_FREE_RATE: Final = 0.0
+
+PURGE_TRADING_DAYS_SETTING_NAME: Final = "purge_trading_days"
+
+DEFAULT_IMPACT_MODEL_KEY: Final = "proportional"
+DEFAULT_POSITION_SIZER_KEY: Final = "fixed_capital_fraction"
+DEFAULT_BENCHMARK_POLICY_KEY: Final = "buy_and_hold"
+COST_MODEL_KEY_INDIA_EQUITY: Final = "india_equity"
+COST_MODEL_KEY_FLAT_ML4T: Final = "flat_ml4t"
+
+PERIOD_TRAINING: Final = "training"
+PERIOD_VALIDATION: Final = "validation"
+PERIOD_TEST: Final = "test"
+ORDERED_PERIODS: Final[tuple[str, ...]] = (PERIOD_TRAINING, PERIOD_VALIDATION, PERIOD_TEST)
+
+TRADE_SIDE_BUY: Final = "buy"
+TRADE_SIDE_SELL: Final = "sell"
+TRADE_SIDES: Final[tuple[str, ...]] = (TRADE_SIDE_BUY, TRADE_SIDE_SELL)
+
+METRIC_KEY_CUMULATIVE_RETURN: Final = "cumulative_return"
+METRIC_KEY_AVERAGE_DAILY_RETURN: Final = "average_daily_return"
+METRIC_KEY_STD_DAILY_RETURN: Final = "std_daily_return"
+METRIC_KEY_SHARPE_RATIO: Final = "sharpe_ratio"
+METRIC_KEY_MAXIMUM_DRAWDOWN: Final = "maximum_drawdown"
+METRIC_KEY_FINAL_VALUE: Final = "final_value"
+PROMOTED_METRIC_KEYS: Final[tuple[str, ...]] = (
+    METRIC_KEY_CUMULATIVE_RETURN,
+    METRIC_KEY_AVERAGE_DAILY_RETURN,
+    METRIC_KEY_STD_DAILY_RETURN,
+    METRIC_KEY_SHARPE_RATIO,
+    METRIC_KEY_MAXIMUM_DRAWDOWN,
+    METRIC_KEY_FINAL_VALUE,
+)
+
+BENCHMARK_CAPITAL_FRACTION: Final = Decimal("1.0")
+MAX_COMPARISON_RUNS: Final = 6
+
+# Statutory and broker rates modelled by IndiaEquityCostModel (S-6.12).
+INDIA_BROKERAGE_FRACTION: Final = Decimal("0.0003")  # discount-broker delivery brokerage
+INDIA_BROKERAGE_CAP_PER_ORDER: Final = Decimal("20")  # per-order brokerage ceiling, INR
+INDIA_SECURITIES_TRANSACTION_TAX_FRACTION: Final = Decimal("0.001")  # STT, both sides, delivery
+INDIA_EXCHANGE_TRANSACTION_CHARGE_FRACTION: Final = Decimal("0.0000297")  # NSE turnover charge
+INDIA_SEBI_TURNOVER_FEE_FRACTION: Final = Decimal("0.000001")  # SEBI turnover fee
+INDIA_STAMP_DUTY_FRACTION_BUY: Final = Decimal("0.00015")  # stamp duty, buy side only
+INDIA_GOODS_AND_SERVICES_TAX_FRACTION: Final = Decimal("0.18")  # GST on brokerage and charges
+INDIA_DEPOSITORY_CHARGE_PER_SELL_ORDER: Final = Decimal("13.50")  # DP charge per sell order, INR
+
+DEFAULT_IMPACT_FRACTION: Final = Decimal("0.0005")
+
+# For the ML4T parity test only (AC-sim-5).
+FLAT_COMMISSION_ML4T: Final = Decimal("9.95")
+FLAT_IMPACT_ML4T: Final = Decimal("0.005")
