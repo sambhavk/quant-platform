@@ -6,18 +6,16 @@ from __future__ import annotations
 from datetime import date
 
 import pandas as pd
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.constants.market import PRICE_COLUMNS
 from app.domain.exchanges.exchange_adapter import ExchangeAdapter
 from app.domain.market.timeframe import Timeframe
 from app.exceptions.insufficient_price_history_error import InsufficientPriceHistoryError
-from app.exceptions.unknown_symbol_error import UnknownSymbolError
+from app.models.api.symbol_record import SymbolRecord
 from app.models.api.symbol_sync_result import SymbolSyncResult
-from app.models.orm.symbol import Symbol
 from app.repositories.bar_repository import BarRepository
 from app.repositories.price_source_registry import PriceSourceRegistry
+from app.repositories.symbol_repository import SymbolRepository
 from app.services.progress_reporter import ProgressReporter
 from app.services.trading_calendar_service import TradingCalendarService
 
@@ -33,20 +31,20 @@ class MarketDataSyncService:
         calendar_service: TradingCalendarService,
         exchange: ExchangeAdapter,
         max_listing_lag_rows: int,
-        session_factory: sessionmaker[Session],
+        symbol_repository: SymbolRepository,
     ) -> None:
         self._bar_repository = bar_repository
         self._price_source_registry = price_source_registry
         self._calendar_service = calendar_service
         self._exchange = exchange
         self._max_listing_lag_rows = max_listing_lag_rows
-        self._session_factory = session_factory
+        self._symbol_repository = symbol_repository
 
     def sync_symbol(
         self, symbol_id: int, start_date: date, end_date: date, progress: ProgressReporter
     ) -> SymbolSyncResult:
         self._calendar_service.assert_covers(start_date, end_date)
-        row = self._load_symbol(symbol_id)
+        row = self._symbol_repository.get(symbol_id)
         price_source = self._price_source_registry.get(row.vendor_key)
         fetched = price_source.fetch_bars(row.vendor_symbol, Timeframe.DAILY, start_date, end_date)
         calendar = self._calendar_service.get_trading_days(start_date, end_date)
@@ -92,7 +90,7 @@ class MarketDataSyncService:
         filled[IS_FILLED_COLUMN] = missing_mask.to_numpy()
         return filled, int(missing_mask.sum())
 
-    def _reject_late_listing(self, row: Symbol, aligned: pd.DataFrame) -> None:
+    def _reject_late_listing(self, row: SymbolRecord, aligned: pd.DataFrame) -> None:
         """A symbol listed inside the range has leading rows no fill can
         honestly produce. One with listed_on set has been accounted for."""
         if row.listed_on is not None or aligned.empty:
@@ -110,15 +108,6 @@ class MarketDataSyncService:
                     "max_listing_lag_rows": self._max_listing_lag_rows,
                 }
             )
-
-    def _load_symbol(self, symbol_id: int) -> Symbol:
-        with self._session_factory() as session:
-            statement = select(Symbol).where(Symbol.id == symbol_id)
-            row = session.scalars(statement).one_or_none()
-            if row is None:
-                raise UnknownSymbolError(details={"symbol_id": symbol_id})
-            session.expunge(row)
-            return row
 
 
 class _SilentProgress:

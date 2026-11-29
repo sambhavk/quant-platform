@@ -15,6 +15,7 @@ from app.domain.exchanges.nse_exchange_adapter import NseExchangeAdapter
 from app.exceptions.insufficient_price_history_error import InsufficientPriceHistoryError
 from app.exceptions.price_download_error import PriceDownloadError
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
+from app.repositories.postgres_symbol_repository import PostgresSymbolRepository
 from app.repositories.price_source_registry import PriceSourceRegistry
 from app.services.market_data_sync_service import MarketDataSyncService
 from app.services.trading_calendar_service import TradingCalendarService
@@ -57,7 +58,7 @@ def _build(
         calendar_service=calendar_service,
         exchange=exchange_adapter,
         max_listing_lag_rows=MAX_LISTING_LAG_ROWS,
-        session_factory=session_factory,
+        symbol_repository=PostgresSymbolRepository(session_factory),
     )
     return calendar_service, sync_service, price_source
 

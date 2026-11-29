@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import CursorResult, select, text, update
+from sqlalchemy import CursorResult, Select, desc, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.constants.errors import ERR_JOB_ABANDONED, ERROR_MESSAGES
@@ -79,6 +79,38 @@ class PostgresJobRepository(JobRepository):
     def get(self, job_id: int) -> JobRecord:
         with self._session_factory() as session:
             return self._to_record(self._require(session, job_id))
+
+    def list_jobs(
+        self,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        job_type: str | None = None,
+    ) -> tuple[JobRecord, ...]:
+        statement = (
+            self._filtered(select(Job), status, job_type)
+            .order_by(desc(Job.created_at), desc(Job.id))
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).scalars().all()
+        return tuple(self._to_record(row) for row in rows)
+
+    def count_jobs(self, status: str | None = None, job_type: str | None = None) -> int:
+        statement = self._filtered(select(func.count()).select_from(Job), status, job_type)
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    @staticmethod
+    def _filtered(
+        statement: Select[*tuple[Any, ...]], status: str | None, job_type: str | None
+    ) -> Select[*tuple[Any, ...]]:
+        if status is not None:
+            statement = statement.where(Job.status == status)
+        if job_type is not None:
+            statement = statement.where(Job.job_type == job_type)
+        return statement
 
     def claim_next(self, worker_id: str, job_types: tuple[str, ...]) -> JobRecord | None:
         if not job_types:

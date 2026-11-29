@@ -17,12 +17,13 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Final
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.exceptions.search_run_not_found_error import SearchRunNotFoundError
 from app.models.api.search_run_record import SearchRunRecord
 from app.models.api.trial_result import TrialResult
+from app.models.api.trial_view import TrialView
 from app.models.orm.hyperparameter_search_run import HyperparameterSearchRun
 from app.models.orm.hyperparameter_search_trial import HyperparameterSearchTrial
 from app.repositories.search_run_repository import SearchRunRepository
@@ -60,6 +61,15 @@ _TRIAL_COLUMNS = (
     HyperparameterSearchTrial.is_within_band,
     HyperparameterSearchTrial.is_recommended,
     HyperparameterSearchTrial.rank,
+)
+# The _TRIAL_COLUMNS block inside a trial-view row, which _to_trial unpacks.
+TRIAL_FIELDS_SLICE = slice(1, 1 + len(_TRIAL_COLUMNS))
+
+_TRIAL_VIEW_COLUMNS = (
+    HyperparameterSearchTrial.id,
+    *_TRIAL_COLUMNS,
+    HyperparameterSearchTrial.fit_seconds,
+    HyperparameterSearchTrial.epochs_used,
 )
 _TRIALS_RANKED_FIRST = (
     HyperparameterSearchTrial.rank.asc().nullslast(),
@@ -120,6 +130,54 @@ class PostgresSearchRunRepository(SearchRunRepository):
             rows = session.execute(statement).all()
             trials = self._load_trials(session, tuple(row[0] for row in rows))
         return tuple(self._to_record(row, trials.get(row[0], ())) for row in rows)
+
+    def list_search_runs(
+        self, limit: int, offset: int, strategy_version_id: int | None = None
+    ) -> tuple[SearchRunRecord, ...]:
+        statement = (
+            self._filtered(select(*_RUN_COLUMNS), strategy_version_id)
+            .order_by(HyperparameterSearchRun.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+            trials = self._load_trials(session, tuple(row[0] for row in rows))
+        return tuple(self._to_record(row, trials.get(row[0], ())) for row in rows)
+
+    def count_search_runs(self, strategy_version_id: int | None = None) -> int:
+        statement = self._filtered(
+            select(func.count()).select_from(HyperparameterSearchRun), strategy_version_id
+        )
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    @staticmethod
+    def _filtered(
+        statement: Select[*tuple[Any, ...]], strategy_version_id: int | None
+    ) -> Select[*tuple[Any, ...]]:
+        if strategy_version_id is None:
+            return statement
+        return statement.where(HyperparameterSearchRun.strategy_version_id == strategy_version_id)
+
+    def list_trial_views(self, search_run_id: int) -> tuple[TrialView, ...]:
+        statement = (
+            select(*_TRIAL_VIEW_COLUMNS)
+            .where(HyperparameterSearchTrial.search_run_id == search_run_id)
+            .order_by(*_TRIALS_RANKED_FIRST)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            TrialView(
+                id=int(row[0]),
+                search_run_id=int(row[1]),
+                result=self._to_trial(row[TRIAL_FIELDS_SLICE]),
+                fit_seconds=row[-2],
+                epochs_used=row[-1],
+            )
+            for row in rows
+        )
 
     def get_trial(self, trial_id: int) -> tuple[int, TrialResult]:
         statement = select(*_TRIAL_COLUMNS).where(HyperparameterSearchTrial.id == trial_id)

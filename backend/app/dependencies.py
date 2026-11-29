@@ -26,6 +26,8 @@ from app.domain.exchanges.builtin_exchanges import register_builtin_exchanges
 from app.domain.exchanges.exchange_adapter import ExchangeAdapter
 from app.domain.exchanges.exchange_registry import ExchangeRegistry
 from app.domain.exchanges.exchange_settings import ExchangeSettings
+from app.domain.export.builtin_exporters import register_builtin_exporters
+from app.domain.export.result_exporter_registry import ResultExporterRegistry
 from app.domain.indicators.builtin_indicators import register_builtin_indicators
 from app.domain.indicators.indicator_registry import IndicatorRegistry
 from app.domain.labeling.builtin_label_builders import register_builtin_label_builders
@@ -66,14 +68,24 @@ from app.repositories.file_system_model_artifact_repository import (
 )
 from app.repositories.job_repository import JobRepository
 from app.repositories.model_artifact_repository import ModelArtifactRepository
+from app.repositories.platform_metrics_repository import PlatformMetricsRepository
 from app.repositories.postgres_backtest_run_repository import PostgresBacktestRunRepository
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
 from app.repositories.postgres_job_repository import PostgresJobRepository
+from app.repositories.postgres_platform_metrics_repository import (
+    PostgresPlatformMetricsRepository,
+)
+from app.repositories.postgres_schema_version_repository import (
+    PostgresSchemaVersionRepository,
+)
 from app.repositories.postgres_search_run_repository import PostgresSearchRunRepository
 from app.repositories.postgres_strategy_repository import PostgresStrategyRepository
+from app.repositories.postgres_symbol_repository import PostgresSymbolRepository
 from app.repositories.postgres_trained_model_repository import PostgresTrainedModelRepository
 from app.repositories.price_source_registry import PriceSourceRegistry
+from app.repositories.schema_version_repository import SchemaVersionRepository
 from app.repositories.search_run_repository import SearchRunRepository
+from app.repositories.symbol_repository import SymbolRepository
 from app.repositories.trained_model_repository import TrainedModelRepository
 from app.repositories.yfinance_price_source_repository import YFinancePriceSourceRepository
 from app.services.backtest_orchestrator import BacktestOrchestrator
@@ -114,6 +126,7 @@ class Registries:
     benchmark_policies: BenchmarkPolicyRegistry
     price_sources: PriceSourceRegistry
     bar_repositories: BarRepositoryRegistry
+    result_exporters: ResultExporterRegistry
     job_handlers: JobHandlerRegistry
 
 
@@ -123,6 +136,7 @@ class Dependencies:
     session_factory: sessionmaker[Session]
     registries: Registries
     exchange: ExchangeAdapter
+    symbol_repository: SymbolRepository
     bar_repository: BarRepository
     job_repository: JobRepository
     strategy_repository: PostgresStrategyRepository
@@ -130,6 +144,8 @@ class Dependencies:
     trained_model_repository: TrainedModelRepository
     search_run_repository: SearchRunRepository
     artifact_repository: ModelArtifactRepository
+    platform_metrics_repository: PlatformMetricsRepository
+    schema_version_repository: SchemaVersionRepository
     calendar_service: TradingCalendarService
     indicator_service: IndicatorService
     window_validator: WindowValidator
@@ -192,6 +208,8 @@ def build_registries(settings: Settings, session_factory: sessionmaker[Session])
     )
     bar_repositories = BarRepositoryRegistry()
     bar_repositories.register(PostgresDailyBarRepository(session_factory, exchange))
+    result_exporters = ResultExporterRegistry()
+    register_builtin_exporters(result_exporters)
 
     return Registries(
         exchanges=exchanges,
@@ -209,6 +227,7 @@ def build_registries(settings: Settings, session_factory: sessionmaker[Session])
         benchmark_policies=benchmark_policies,
         price_sources=price_sources,
         bar_repositories=bar_repositories,
+        result_exporters=result_exporters,
         job_handlers=JobHandlerRegistry(),
     )
 
@@ -255,6 +274,9 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
     search_run_repository = PostgresSearchRunRepository(session_factory)
     artifact_repository = FileSystemModelArtifactRepository(settings.model_artifact_dir)
     job_repository = PostgresJobRepository(session_factory)
+    symbol_repository = PostgresSymbolRepository(session_factory)
+    platform_metrics_repository = PostgresPlatformMetricsRepository(session_factory)
+    schema_version_repository = PostgresSchemaVersionRepository(session_factory)
 
     market_data_sync_service = MarketDataSyncService(
         bar_repository=bar_repository,
@@ -262,7 +284,7 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         calendar_service=calendar_service,
         exchange=exchange,
         max_listing_lag_rows=MAX_LISTING_LAG_ROWS,
-        session_factory=session_factory,
+        symbol_repository=symbol_repository,
     )
     orchestrator = BacktestOrchestrator(
         strategy_read_repository=strategy_repository,
@@ -315,6 +337,7 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         session_factory=session_factory,
         registries=registries,
         exchange=exchange,
+        symbol_repository=symbol_repository,
         bar_repository=bar_repository,
         job_repository=job_repository,
         strategy_repository=strategy_repository,
@@ -322,6 +345,8 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         trained_model_repository=trained_model_repository,
         search_run_repository=search_run_repository,
         artifact_repository=artifact_repository,
+        platform_metrics_repository=platform_metrics_repository,
+        schema_version_repository=schema_version_repository,
         calendar_service=calendar_service,
         indicator_service=indicator_service,
         window_validator=window_validator,

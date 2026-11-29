@@ -157,6 +157,40 @@ class PostgresStrategyRepository(StrategyReadRepository, StrategyWriteRepository
             rows = session.execute(statement).all()
         return tuple(self._to_summary(row) for row in rows)
 
+    def count_strategies(self, kind: str | None = None, include_archived: bool = False) -> int:
+        statement = select(func.count()).select_from(Strategy)
+        if kind is not None:
+            statement = statement.where(Strategy.kind == kind)
+        if not include_archived:
+            statement = statement.where(Strategy.archived_at.is_(None))
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    def list_versions(
+        self, strategy_id: int, limit: int, offset: int
+    ) -> tuple[StrategyVersionSummary, ...]:
+        with self._session_factory() as session:
+            self._load_summary(session, strategy_id)
+            statement = (
+                select(*_VERSION_COLUMNS)
+                .where(StrategyVersion.strategy_id == strategy_id)
+                .order_by(StrategyVersion.version_number.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+            rows = session.execute(statement).all()
+        return tuple(self._to_version_summary(row) for row in rows)
+
+    def count_versions(self, strategy_id: int) -> int:
+        statement = (
+            select(func.count())
+            .select_from(StrategyVersion)
+            .where(StrategyVersion.strategy_id == strategy_id)
+        )
+        with self._session_factory() as session:
+            self._load_summary(session, strategy_id)
+            return int(session.execute(statement).scalar_one())
+
     def get_with_versions(self, strategy_id: int) -> StrategySummary:
         with self._session_factory() as session:
             summary = self._load_summary(session, strategy_id)

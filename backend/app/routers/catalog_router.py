@@ -1,0 +1,263 @@
+"""Every registry of S-24 behind one generic endpoint (S-8.3, R-18).
+
+The table below is the whole catalog surface: a path, where its members come
+from, and which per-registry fields each entry carries in `extra`. Exposing a
+new registry is one row here, which is what keeps the frontend free of entity
+keys, labels, defaults and bounds (AC-ext-4, AC-ext-5).
+
+No row names a member: the serializer reads a member's key, label and
+`ParameterSpec` tuple, so a new implementation appears in its catalog with no
+change to this module either.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Final
+
+from fastapi import APIRouter, Depends, Query
+
+from app.constants.endpoints import (
+    CATALOG_BENCHMARK_POLICIES,
+    CATALOG_COST_MODELS,
+    CATALOG_EXCHANGES,
+    CATALOG_IMPACT_MODELS,
+    CATALOG_INDICATOR_PREVIEW,
+    CATALOG_INDICATORS,
+    CATALOG_LABEL_BUILDERS,
+    CATALOG_LEARNERS,
+    CATALOG_METRICS,
+    CATALOG_POSITION_SIZERS,
+    CATALOG_RULE_OPERATORS,
+    CATALOG_SEARCH_METHODS,
+    CATALOG_STRATEGY_KINDS,
+    CATALOG_TIMEFRAMES,
+    CATALOG_VENDORS,
+)
+from app.domain.exchanges.exchange_adapter import ExchangeAdapter
+from app.domain.market.timeframe import Timeframe
+from app.models.api.catalog_entry_response import CatalogEntryResponse
+from app.models.api.indicator_frame_response import IndicatorFrameResponse
+from app.models.api.indicator_preview_request import IndicatorPreviewRequest
+from app.models.api.page import Page
+from app.models.api.resolved_indicator_spec import ResolvedIndicatorSpec
+from app.routers.pagination import (
+    DEFAULT_LIMIT,
+    DEFAULT_OFFSET,
+    LimitQuery,
+    OffsetQuery,
+    paginate,
+    slice_in_memory,
+)
+from app.routers.providers import (
+    RegistryContainer,
+    get_catalog_serializer,
+    get_exchange,
+    get_indicator_parameter_resolver,
+    get_indicator_service,
+    get_registries,
+)
+from app.services.catalog_serializer import CatalogSerializer
+from app.services.indicator_service import IndicatorService
+from app.services.parameter_resolver import ParameterResolver
+
+router = APIRouter(tags=["catalog"])
+
+InjectedRegistries = Annotated[RegistryContainer, Depends(get_registries)]
+InjectedExchange = Annotated[ExchangeAdapter, Depends(get_exchange)]
+InjectedSerializer = Annotated[CatalogSerializer, Depends(get_catalog_serializer)]
+InjectedIndicators = Annotated[IndicatorService, Depends(get_indicator_service)]
+InjectedIndicatorResolver = Annotated[ParameterResolver, Depends(get_indicator_parameter_resolver)]
+ExchangeQuery = Annotated[str | None, Query(min_length=1, alias="exchange")]
+
+MemberSource = Callable[[RegistryContainer, str | None], Sequence[Any]]
+ExtraFields = Callable[[Any, ExchangeAdapter], dict[str, Any]]
+
+NO_EXTRA_FIELDS: ExtraFields = lambda _member, _exchange: {}  # noqa: E731
+VALUE_FIELD: Final = "value"
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogRoute:
+    path: str
+    name: str
+    members: MemberSource
+    extra_fields: ExtraFields = field(default=NO_EXTRA_FIELDS)
+
+
+def _searched_hyperparameter_names(member: Any) -> list[str]:
+    """Every name the method's own candidates carry, which AC-hps-8 checks
+    against the family's declared ParameterSpec tuple."""
+    names: list[str] = []
+    for candidate in member.enumerate_candidates():
+        names.extend(name for name in candidate if name not in names)
+    return names
+
+
+def _candidate_count(member: Any) -> int:
+    return sum(1 for _ in member.enumerate_candidates())
+
+
+CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
+    CatalogRoute(
+        path=CATALOG_EXCHANGES,
+        name="list_exchange_catalog",
+        members=lambda registries, _exchange: registries.exchanges.all(),
+        extra_fields=lambda member, _exchange: {
+            "currency_code": member.currency_code,
+            "timezone_name": member.timezone_name,
+            "trading_days_per_year": member.trading_days_per_year,
+            "benchmark_symbol": member.benchmark_symbol,
+            "supported_timeframes": [str(frame) for frame in member.supported_timeframes],
+            "default_cost_model_key": member.default_cost_model_key,
+            "allows_delivery_short": member.allows_delivery_short,
+        },
+    ),
+    CatalogRoute(
+        path=CATALOG_TIMEFRAMES,
+        name="list_timeframe_catalog",
+        members=lambda _registries, _exchange: tuple(Timeframe),
+        extra_fields=lambda member, exchange: {"bars_per_year": member.bars_per_year(exchange)},
+    ),
+    CatalogRoute(
+        path=CATALOG_VENDORS,
+        name="list_vendor_catalog",
+        members=lambda registries, _exchange: registries.price_sources.all(),
+        extra_fields=lambda member, _exchange: {
+            "supported_timeframes": [str(frame) for frame in member.supported_timeframes]
+        },
+    ),
+    CatalogRoute(
+        path=CATALOG_INDICATORS,
+        name="list_indicator_catalog",
+        members=lambda registries, _exchange: registries.indicators.all(),
+        extra_fields=lambda member, _exchange: {"output_name": member.output_name},
+    ),
+    CatalogRoute(
+        path=CATALOG_LEARNERS,
+        name="list_learner_catalog",
+        members=lambda registries, _exchange: registries.learners.all(),
+        extra_fields=lambda member, _exchange: {
+            "requires_discretized_features": member.requires_discretized_features,
+            "label_kind": member.label_kind,
+        },
+    ),
+    CatalogRoute(
+        path=CATALOG_LABEL_BUILDERS,
+        name="list_label_builder_catalog",
+        members=lambda registries, _exchange: registries.label_builders.all(),
+        extra_fields=lambda member, _exchange: {"label_kind": member.label_kind},
+    ),
+    CatalogRoute(
+        path=CATALOG_RULE_OPERATORS,
+        name="list_rule_operator_catalog",
+        members=lambda registries, _exchange: registries.operators.all(),
+    ),
+    CatalogRoute(
+        path=CATALOG_COST_MODELS,
+        name="list_cost_model_catalog",
+        members=lambda registries, exchange: (
+            registries.cost_models.for_exchange(exchange)
+            if exchange
+            else registries.cost_models.all()
+        ),
+        extra_fields=lambda member, _exchange: {"exchange_keys": list(member.exchange_keys)},
+    ),
+    CatalogRoute(
+        path=CATALOG_IMPACT_MODELS,
+        name="list_impact_model_catalog",
+        members=lambda registries, _exchange: registries.impact_models.all(),
+    ),
+    CatalogRoute(
+        path=CATALOG_POSITION_SIZERS,
+        name="list_position_sizer_catalog",
+        members=lambda registries, _exchange: registries.position_sizers.all(),
+    ),
+    CatalogRoute(
+        path=CATALOG_BENCHMARK_POLICIES,
+        name="list_benchmark_policy_catalog",
+        members=lambda registries, _exchange: registries.benchmark_policies.all(),
+    ),
+    CatalogRoute(
+        path=CATALOG_METRICS,
+        name="list_metric_catalog",
+        members=lambda registries, _exchange: registries.metrics.all(),
+        extra_fields=lambda member, _exchange: {"higher_is_better": member.higher_is_better},
+    ),
+    CatalogRoute(
+        path=CATALOG_STRATEGY_KINDS,
+        name="list_strategy_kind_catalog",
+        members=lambda registries, _exchange: registries.strategy_kinds.all(),
+        extra_fields=lambda member, _exchange: {"requires_training": member.requires_training},
+    ),
+    CatalogRoute(
+        path=CATALOG_SEARCH_METHODS,
+        name="list_search_method_catalog",
+        members=lambda registries, _exchange: registries.searches.all(),
+        extra_fields=lambda member, _exchange: {
+            "learner_key": member.learner_key,
+            "search_key": member.search_key,
+            "repeat_count": member.repeat_count,
+            "searched_hyperparameters": _searched_hyperparameter_names(member),
+            "candidate_count": _candidate_count(member),
+        },
+    ),
+)
+
+
+def _build_handler(route: CatalogRoute) -> Callable[..., Page[CatalogEntryResponse]]:
+    def read_catalog(
+        registries: InjectedRegistries,
+        default_exchange: InjectedExchange,
+        serializer: InjectedSerializer,
+        limit: LimitQuery = DEFAULT_LIMIT,
+        offset: OffsetQuery = DEFAULT_OFFSET,
+        exchange: ExchangeQuery = None,
+    ) -> Page[CatalogEntryResponse]:
+        members = route.members(registries, exchange)
+        page, total = slice_in_memory(members, limit, offset)
+        entries = [
+            serializer.serialize(member, route.extra_fields(member, default_exchange))
+            for member in page
+        ]
+        return paginate(entries, total, limit, offset)
+
+    read_catalog.__name__ = route.name
+    return read_catalog
+
+
+for catalog_route in CATALOG_ROUTES:
+    router.get(
+        catalog_route.path,
+        response_model=Page[CatalogEntryResponse],
+        name=catalog_route.name,
+    )(_build_handler(catalog_route))
+
+
+@router.post(CATALOG_INDICATOR_PREVIEW, response_model=IndicatorFrameResponse)
+def preview_indicators(
+    request: IndicatorPreviewRequest,
+    indicators: InjectedIndicators,
+    resolver: InjectedIndicatorResolver,
+) -> IndicatorFrameResponse:
+    """The preview resolves its parameters through the same resolver a saved
+    strategy uses, so a value outside a declared bound is refused identically
+    (AC-ind-3)."""
+    specs = tuple(
+        ResolvedIndicatorSpec(
+            indicator_key=spec.indicator_key,
+            column_name=spec.column_name,
+            resolved={
+                name: parameter.value
+                for name, parameter in resolver.resolve(
+                    spec.indicator_key, dict(spec.parameter_choices)
+                ).items()
+            },
+        )
+        for spec in request.specs
+    )
+    frame = indicators.build_indicator_frame(
+        request.symbol, request.start_date, request.end_date, specs
+    )
+    return IndicatorFrameResponse.from_frame(frame)

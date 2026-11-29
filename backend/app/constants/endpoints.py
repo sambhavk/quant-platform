@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from app.constants.simulation import PROMOTED_METRIC_KEYS
+
 API_PREFIX: Final = "/api"
 
 HEALTH: Final = "/health"
@@ -65,3 +67,8 @@ DEFAULT_PAGE_OFFSET: Final = 0
 HTTP_STATUS_CREATED: Final = 201
 HTTP_STATUS_ACCEPTED: Final = 202
 HTTP_STATUS_NO_CONTENT: Final = 204
+
+# The run list's sort vocabulary (S-8.6): `created_at` or any metric the
+# schema promoted to a column. Anything else is ERR_UNSORTABLE_METRIC.
+RUN_SORT_KEY_CREATED_AT: Final = "created_at"
+SORTABLE_RUN_KEYS: Final[tuple[str, ...]] = (*PROMOTED_METRIC_KEYS, RUN_SORT_KEY_CREATED_AT)

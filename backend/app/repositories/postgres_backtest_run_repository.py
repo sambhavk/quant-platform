@@ -22,9 +22,10 @@ from decimal import Decimal
 from typing import Any, Final
 
 import pandas as pd
-from sqlalchemy import case, insert, select
+from sqlalchemy import Select, case, desc, func, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.constants.endpoints import RUN_SORT_KEY_CREATED_AT
 from app.constants.market import ORDERED_PERIODS
 from app.constants.simulation import (
     EQUITY_INSERT_BATCH_SIZE,
@@ -43,10 +44,13 @@ from app.domain.metrics.performance_metrics import PerformanceMetrics
 from app.exceptions.run_not_found_error import RunNotFoundError
 from app.exceptions.unknown_symbol_error import UnknownSymbolError
 from app.models.api.backtest_run_row import BacktestRunRow
+from app.models.api.equity_point_row import EquityPointRow
 from app.models.api.period_outcome import PeriodOutcome
+from app.models.api.trade_row import TradeRow
 from app.models.orm.backtest_equity_point import BacktestEquityPoint
 from app.models.orm.backtest_run import BacktestRun
 from app.models.orm.backtest_trade import BacktestTrade
+from app.models.orm.strategy_version import StrategyVersion
 from app.models.orm.symbol import Symbol
 from app.repositories.backtest_run_repository import BacktestRunRepository
 
@@ -91,6 +95,12 @@ _RUN_COLUMNS = (
     BacktestRun.total_cost,
     BacktestRun.created_at,
 )
+
+
+_SORT_COLUMNS: Final[dict[str, Any]] = {
+    RUN_SORT_KEY_CREATED_AT: BacktestRun.created_at,
+    **{key: getattr(BacktestRun, key) for key in PROMOTED_METRIC_KEYS},
+}
 
 
 def _as_date(value: Any) -> date:
@@ -163,6 +173,127 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
         with self._session_factory() as session:
             rows = session.execute(statement).all()
         return tuple(self._to_row(row) for row in rows)
+
+    def get_many(self, backtest_run_ids: tuple[int, ...]) -> tuple[BacktestRunRow, ...]:
+        statement = select(*_RUN_COLUMNS).where(BacktestRun.id.in_(backtest_run_ids))
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        by_id = {row[0]: self._to_row(row) for row in rows}
+        missing = [run_id for run_id in backtest_run_ids if run_id not in by_id]
+        if missing:
+            raise RunNotFoundError(details={"backtest_run_id": missing[0], "missing": missing})
+        return tuple(by_id[run_id] for run_id in backtest_run_ids)
+
+    def list_runs(
+        self,
+        limit: int,
+        offset: int,
+        strategy_id: int | None = None,
+        period: str | None = None,
+        order_by: str = RUN_SORT_KEY_CREATED_AT,
+    ) -> tuple[BacktestRunRow, ...]:
+        statement = (
+            self._filtered(select(*_RUN_COLUMNS), strategy_id, period)
+            .order_by(desc(_SORT_COLUMNS[order_by]), desc(BacktestRun.id))
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(self._to_row(row) for row in rows)
+
+    def count_runs(self, strategy_id: int | None = None, period: str | None = None) -> int:
+        statement = self._filtered(
+            select(func.count()).select_from(BacktestRun), strategy_id, period
+        )
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    def get_equity_curve(self, backtest_run_id: int) -> tuple[EquityPointRow, ...]:
+        statement = (
+            select(
+                BacktestEquityPoint.trade_date,
+                BacktestEquityPoint.portfolio_value,
+                BacktestEquityPoint.benchmark_value,
+                BacktestEquityPoint.cash,
+                BacktestEquityPoint.drawdown,
+            )
+            .where(BacktestEquityPoint.backtest_run_id == backtest_run_id)
+            .order_by(BacktestEquityPoint.trade_date)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            EquityPointRow(
+                trade_date=row[0],
+                portfolio_value=row[1],
+                benchmark_value=row[2],
+                cash=row[3],
+                drawdown=row[4],
+            )
+            for row in rows
+        )
+
+    def list_trades(self, backtest_run_id: int, limit: int, offset: int) -> tuple[TradeRow, ...]:
+        statement = (
+            select(
+                BacktestTrade.id,
+                BacktestTrade.backtest_run_id,
+                BacktestTrade.trade_date,
+                Symbol.symbol,
+                BacktestTrade.side,
+                BacktestTrade.shares,
+                BacktestTrade.price,
+                BacktestTrade.cost_total,
+                BacktestTrade.cash_after,
+                BacktestTrade.position_after,
+                BacktestTrade.cost_breakdown,
+            )
+            .join(Symbol, Symbol.id == BacktestTrade.symbol_id)
+            .where(BacktestTrade.backtest_run_id == backtest_run_id)
+            .order_by(BacktestTrade.trade_date, BacktestTrade.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            TradeRow(
+                id=row[0],
+                backtest_run_id=row[1],
+                trade_date=row[2],
+                symbol=row[3],
+                side=row[4],
+                shares=row[5],
+                price=row[6],
+                cost_total=row[7],
+                cash_after=row[8],
+                position_after=row[9],
+                cost_breakdown=row[10],
+            )
+            for row in rows
+        )
+
+    def count_trades(self, backtest_run_id: int) -> int:
+        statement = (
+            select(func.count())
+            .select_from(BacktestTrade)
+            .where(BacktestTrade.backtest_run_id == backtest_run_id)
+        )
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    @staticmethod
+    def _filtered(
+        statement: Select[*tuple[Any, ...]], strategy_id: int | None, period: str | None
+    ) -> Select[*tuple[Any, ...]]:
+        if strategy_id is not None:
+            statement = statement.join(
+                StrategyVersion, StrategyVersion.id == BacktestRun.strategy_version_id
+            ).where(StrategyVersion.strategy_id == strategy_id)
+        if period is not None:
+            statement = statement.where(BacktestRun.period == period)
+        return statement
 
     # --- helpers -----------------------------------------------------------
 

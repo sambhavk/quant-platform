@@ -20,6 +20,19 @@ class JobRepository(ABC):
     def get(self, job_id: int) -> JobRecord: ...
 
     @abstractmethod
+    def list_jobs(
+        self,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        job_type: str | None = None,
+    ) -> tuple[JobRecord, ...]:
+        """Newest first."""
+
+    @abstractmethod
+    def count_jobs(self, status: str | None = None, job_type: str | None = None) -> int: ...
+
+    @abstractmethod
     def claim_next(self, worker_id: str, job_types: tuple[str, ...]) -> JobRecord | None: ...
 
     @abstractmethod

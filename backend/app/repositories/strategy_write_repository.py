@@ -43,6 +43,19 @@ class StrategyWriteRepository(ABC):
         """Newest first, without the versions."""
 
     @abstractmethod
+    def count_strategies(self, kind: str | None = None, include_archived: bool = False) -> int: ...
+
+    @abstractmethod
+    def list_versions(
+        self, strategy_id: int, limit: int, offset: int
+    ) -> tuple[StrategyVersionSummary, ...]:
+        """Newest first. Raises StrategyNotFoundError when the strategy does
+        not exist."""
+
+    @abstractmethod
+    def count_versions(self, strategy_id: int) -> int: ...
+
+    @abstractmethod
     def get_with_versions(self, strategy_id: int) -> StrategySummary:
         """The strategy with its versions, newest first. Raises
         StrategyNotFoundError when the id resolves to no row."""
