@@ -61,6 +61,10 @@ ERR_TRIAL_NOT_IN_SEARCH: Final = "ERR_TRIAL_NOT_IN_SEARCH"
 ERR_SEARCH_RUN_VERSION_MISMATCH: Final = "ERR_SEARCH_RUN_VERSION_MISMATCH"
 
 ERR_DEGENERATE_LABELS: Final = "ERR_DEGENERATE_LABELS"
+# Not in the S-10.2 table: S-6.6.1 names DegenerateDesignMatrixError with no
+# code, so one is added here rather than reusing the label code, which means
+# something else.
+ERR_DEGENERATE_DESIGN_MATRIX: Final = "ERR_DEGENERATE_DESIGN_MATRIX"
 ERR_DISCRETIZER_NOT_FITTED: Final = "ERR_DISCRETIZER_NOT_FITTED"
 ERR_DISCRETIZER_REQUIRED: Final = "ERR_DISCRETIZER_REQUIRED"
 ERR_STATE_OUT_OF_RANGE: Final = "ERR_STATE_OUT_OF_RANGE"
@@ -149,6 +153,9 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
     ERR_TRIAL_NOT_IN_SEARCH: "That trial does not belong to that search run.",
     ERR_SEARCH_RUN_VERSION_MISMATCH: "That search run belongs to another strategy version.",
     ERR_DEGENERATE_LABELS: "The training window produced too few rows or a missing label class.",
+    ERR_DEGENERATE_DESIGN_MATRIX: (
+        "The training rows are too few to solve for one coefficient per feature."
+    ),
     ERR_DISCRETIZER_NOT_FITTED: "The discretizer was asked to transform before it was fitted.",
     ERR_DISCRETIZER_REQUIRED: "This learner needs a discretization configuration.",
     ERR_STATE_OUT_OF_RANGE: "A state index falls outside the learner's state space.",
@@ -241,6 +248,7 @@ ERROR_HTTP_STATUS: Final[dict[str, int]] = {
     ERR_TRIAL_NOT_IN_SEARCH: HTTP_STATUS_UNPROCESSABLE,
     ERR_SEARCH_RUN_VERSION_MISMATCH: HTTP_STATUS_UNPROCESSABLE,
     ERR_DEGENERATE_LABELS: HTTP_STATUS_CONFLICT,
+    ERR_DEGENERATE_DESIGN_MATRIX: HTTP_STATUS_CONFLICT,
     ERR_DISCRETIZER_NOT_FITTED: HTTP_STATUS_INTERNAL,
     ERR_DISCRETIZER_REQUIRED: HTTP_STATUS_UNPROCESSABLE,
     ERR_STATE_OUT_OF_RANGE: HTTP_STATUS_INTERNAL,
