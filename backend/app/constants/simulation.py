@@ -53,7 +53,11 @@ PROMOTED_METRIC_KEYS: Final[tuple[str, ...]] = (
     METRIC_KEY_FINAL_VALUE,
 )
 
-BENCHMARK_CAPITAL_FRACTION: Final = Decimal("1.0")
+# A benchmark that invests the whole starting capital has no cash left to pay
+# its own buy-side charges, so a costed benchmark would fail with
+# InsufficientCashError. One percent is the room the charges need; the
+# benchmark is still, in effect, fully invested.
+BENCHMARK_CAPITAL_FRACTION: Final = Decimal("0.99")
 MAX_COMPARISON_RUNS: Final = 6
 
 # Statutory and broker rates modelled by IndiaEquityCostModel (S-6.12).
