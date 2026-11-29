@@ -27,6 +27,7 @@ from app.domain.labeling.label_builder import LabelBuilder
 from app.domain.learners.learner_registry import LearnerRegistry
 from app.exceptions.discretizer_required_error import DiscretizerRequiredError
 from app.exceptions.unfitted_discretizer_error import UnfittedDiscretizerError
+from app.models.api.label_result import LabelResult
 from app.models.api.ml_strategy_config import MLStrategyConfig
 from app.models.api.resolved_parameter import ResolvedParameter
 from app.models.api.strategy_version_view import StrategyVersionView
@@ -77,7 +78,8 @@ class TrainingDataBuilder:
             span_end,
             assemble_indicator_specs(config.indicators, view.resolved_parameters),
         )
-        labels = self._labels(config, view, span_start, span_end, impact)
+        label_result = self._labels(config, view, span_start, span_end, impact)
+        labels = label_result.labels
         kept = indicator_frame.index.intersection(labels.index)
         features, edges = self._features(
             config, indicator_frame.loc[kept], fit_discretizer, discretizer_edges
@@ -89,6 +91,8 @@ class TrainingDataBuilder:
             discretizer_edges=edges,
             row_count=len(kept),
             dropped_row_count=len(indicator_frame.index) - len(kept),
+            buy_threshold=label_result.buy_threshold,
+            sell_threshold=label_result.sell_threshold,
         )
 
     def _labels(
@@ -98,7 +102,7 @@ class TrainingDataBuilder:
         span_start: date,
         span_end: date,
         impact: float,
-    ) -> pd.Series:
+    ) -> LabelResult:
         """The trailing rows whose forward label would read past span_end have
         no label and are dropped by the builder, which is what makes the span
         the caller asked for the span it gets (S-6.17.3)."""
@@ -107,7 +111,7 @@ class TrainingDataBuilder:
             builder_key, self._resolved_values(view.resolved_parameters, builder_key)
         )
         prices = self._bar_repository.get_close_series(view.symbol, span_start, span_end)
-        return label_builder.build(prices, impact).labels
+        return label_builder.build(prices, impact)
 
     def _features(
         self,

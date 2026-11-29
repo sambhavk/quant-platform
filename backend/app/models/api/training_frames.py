@@ -21,3 +21,9 @@ class TrainingFrames:
     discretizer_edges: dict[str, numpy.ndarray] | None
     row_count: int
     dropped_row_count: int
+    # The thresholds the labels were cut at. They travel with the frames
+    # because a regression learner's prediction is a forward return and only
+    # these two numbers turn it into a position, so the artifact has to carry
+    # them (S-6.10 step 4, S-6.17).
+    buy_threshold: float
+    sell_threshold: float

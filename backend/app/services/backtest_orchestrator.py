@@ -83,14 +83,13 @@ class BacktestOrchestrator:
         completed: list[str] = []
         for index, (period, bounds) in enumerate(periods):
             progress.raise_if_cancelled()
+            inputs = runner.prepare(view, bounds[0], bounds[1], indicator_specs)
             outcome = runner.run(
                 strategy=strategy,
                 view=view,
                 period=period,
-                start_date=bounds[0],
-                end_date=bounds[1],
+                inputs=inputs,
                 starting_capital=request.starting_capital,
-                indicator_specs=indicator_specs,
             )
             run_ids.append(self._persist(view, request, run_group_id, trained_model_id, outcome))
             completed.append(period)

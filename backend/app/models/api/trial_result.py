@@ -14,7 +14,10 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class TrialResult:
     hyperparameters: dict[str, int | float]
-    objective_values: tuple[float, ...]
+    # A repeat that raised contributes None rather than being dropped, so the
+    # array is always repeat_count long and the standard error stays
+    # recomputable from what is stored (S-7.12).
+    objective_values: tuple[float | None, ...]
     objective_mean: float | None = None
     objective_standard_error: float | None = None
     is_within_band: bool = False
