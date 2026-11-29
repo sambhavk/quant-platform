@@ -122,7 +122,12 @@ def clean_market_data(migrated_engine: Engine) -> Iterator[None]:
 
 
 def _truncate_market_data(engine: Engine) -> None:
+    """Strategies go first: every foreign key onto symbols that is not a
+    CASCADE is a RESTRICT, so deleting a symbol while a strategy references it
+    is rejected - which is the schema working, not a fixture problem. Deleting
+    the strategies cascades to their versions, artifacts, runs and trades."""
     with engine.begin() as connection:
+        connection.execute(text("DELETE FROM strategies"))
         connection.execute(text("DELETE FROM daily_bars"))
         connection.execute(text("DELETE FROM trading_days"))
         connection.execute(text("DELETE FROM symbols"))

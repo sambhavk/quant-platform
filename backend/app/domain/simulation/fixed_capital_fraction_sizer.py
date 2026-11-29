@@ -41,8 +41,15 @@ ROUND_LOT_PARAMETER = ParameterSpec(
 
 
 class FixedCapitalFractionSizer(PositionSizer):
-    def __init__(self, capital_fraction: Decimal, round_lot: int = DEFAULT_ROUND_LOT) -> None:
-        self._capital_fraction = capital_fraction
+    def __init__(
+        self, capital_fraction: Decimal | float, round_lot: int = DEFAULT_ROUND_LOT
+    ) -> None:
+        # The fraction arrives either from a constant, as a Decimal, or from a
+        # catalog parameter, where its declared kind is float. It is coerced
+        # once here rather than at every multiplication, because mixing
+        # Decimal money with a float is a TypeError in Python and silently
+        # inexact everywhere else.
+        self._capital_fraction = to_money(capital_fraction)
         self._round_lot = round_lot
 
     @property

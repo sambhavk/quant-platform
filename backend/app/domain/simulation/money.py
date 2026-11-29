@@ -10,7 +10,11 @@ from __future__ import annotations
 from decimal import Decimal
 
 
-def to_money(value: float) -> Decimal:
+def to_money(value: float | Decimal) -> Decimal:
+    """A Decimal passes through unchanged; a float goes via str() so the
+    binary representation error does not reach the charge."""
+    if isinstance(value, Decimal):
+        return value
     return Decimal(str(value))
 
 
