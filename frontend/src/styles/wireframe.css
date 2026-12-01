@@ -1,0 +1,1207 @@
+/* Layout: a fixed left rail that doubles as the product pipeline (research →
+   backtest → paper → live) and a dense working surface. One signature element: the period ribbon, which draws the
+   ML training / validation / test split to the session scale with the purge
+   gaps visible. Detail screens are tabbed so one screen shows one thing at a
+   time. The ticker plot is a single overlaid pane: price on the left axis,
+   oscillators on a shared right axis. Everything left-aligned; figures
+   right-aligned in mono. */
+:root {
+  --paper: #e6e7e1;
+  --surface: #f3f4ef;
+  --sunk: #dadcd3;
+  --raised: #fbfbf8;
+  --ink: #1a211e;
+  --muted: #59635d;
+  --rule: #b6bdb4;
+  --rule-soft: #cdd2c9;
+  --signal: #1f5673;
+  --signal-wash: #d7e3ea;
+  --seal: #7e2f27;
+  --seal-wash: #ebd9d5;
+  --live: #3c6b44;
+  --warn: #8a6516;
+  --band-train: #9eafa6;
+  --band-valid: #6e8a98;
+  --band-test: #7e2f27;
+  --held: #6e8a98;
+  --absent: #dadcd3;
+  --plot2: #8a6516;
+  --plot3: #4f6b57;
+  --sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --paper: #151916;
+    --surface: #1d221f;
+    --sunk: #0f1211;
+    --raised: #262c28;
+    --ink: #e4e7e0;
+    --muted: #97a09a;
+    --rule: #343c37;
+    --rule-soft: #2a312c;
+    --signal: #7cb6d6;
+    --signal-wash: #1d3140;
+    --seal: #de9389;
+    --seal-wash: #3a211d;
+    --live: #80bf8a;
+    --warn: #cfa342;
+    --band-train: #4e5b54;
+    --band-valid: #3e5c6b;
+    --band-test: #8e3c32;
+    --held: #5b8097;
+    --absent: #242a26;
+    --plot2: #cfa342;
+    --plot3: #86b394;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --paper: #151916;
+  --surface: #1d221f;
+  --sunk: #0f1211;
+  --raised: #262c28;
+  --ink: #e4e7e0;
+  --muted: #97a09a;
+  --rule: #343c37;
+  --rule-soft: #2a312c;
+  --signal: #7cb6d6;
+  --signal-wash: #1d3140;
+  --seal: #de9389;
+  --seal-wash: #3a211d;
+  --live: #80bf8a;
+  --warn: #cfa342;
+  --band-train: #4e5b54;
+  --band-valid: #3e5c6b;
+  --band-test: #8e3c32;
+  --held: #5b8097;
+  --absent: #242a26;
+  --plot2: #cfa342;
+  --plot3: #86b394;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 40;
+  background: var(--surface);
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  text-wrap: balance;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+a {
+  color: var(--signal);
+}
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---- shell ---- */
+.shell {
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+  min-height: 100%;
+}
+.rail {
+  background: var(--surface);
+  border-right: 1px solid var(--rule);
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  align-self: start;
+  height: calc(100dvh - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  padding-block: 18px 96px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: 14px;
+}
+.wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 2px;
+}
+.wordmark b {
+  font-variation-settings: 'wdth' 88;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.wordmark span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+.host {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 20px;
+}
+.host i {
+  font-style: normal;
+  color: var(--live);
+}
+.stage {
+  margin-bottom: 16px;
+}
+.stage > p {
+  margin: 0 0 5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variation-settings: 'wdth' 80;
+  letter-spacing: 0.04em;
+}
+.stage > p em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  padding: 0 4px;
+  border-radius: 2px;
+}
+.stage.dormant > p {
+  opacity: 0.52;
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  border-left: 2px solid var(--rule-soft);
+  margin-left: 3px;
+}
+.nav a {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  text-decoration: none;
+  color: var(--ink);
+  border-left: 2px solid transparent;
+  margin-left: -2px;
+  font-size: 13.5px;
+}
+.nav a:hover {
+  background: var(--sunk);
+}
+.nav a.on {
+  border-left-color: var(--signal);
+  background: var(--signal-wash);
+  font-weight: 600;
+}
+.nav a u {
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.nav a.on u {
+  color: var(--signal);
+}
+.nav a.sub {
+  padding-left: 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.nav a.sub.on {
+  color: var(--ink);
+}
+.stage.dormant .nav a {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.main {
+  min-width: 0;
+  padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  max-width: 1200px;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 18px;
+}
+.head h1 {
+  font-size: 25px;
+  font-variation-settings: 'wdth' 92;
+}
+.head .sub {
+  margin: 3px 0 0;
+  color: var(--muted);
+  max-width: 64ch;
+}
+.head .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.crumb {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+
+/* ---- controls ---- */
+.btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  border: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+}
+.btn:hover {
+  border-color: var(--ink);
+}
+.btn.primary {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: #fff;
+}
+.btn.danger {
+  background: var(--seal);
+  border-color: var(--seal);
+  color: #fff;
+}
+.btn.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--signal);
+}
+.btn.sm {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.field > label {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.field .hint,
+.hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 5px 7px;
+  min-width: 0;
+  width: 100%;
+}
+input[type='number'],
+.num {
+  font-family: var(--mono);
+}
+textarea {
+  line-height: 1.5;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+.bar .grow {
+  flex: 1 1 180px;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* ---- panels ---- */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  margin-bottom: 18px;
+}
+.panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.panel > header h2 {
+  font-size: 14.5px;
+}
+.panel > header p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.panel .body {
+  padding: 14px;
+}
+.cols {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
+}
+.cols.two {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+}
+.cols.plot {
+  grid-template-columns: minmax(0, 1fr) 240px;
+}
+
+/* ---- tables ---- */
+.scroll {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+th,
+td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  white-space: nowrap;
+}
+thead th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variation-settings: 'wdth' 78;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+}
+thead th button {
+  all: unset;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+thead th.sorted {
+  color: var(--signal);
+}
+td.n,
+th.n {
+  text-align: right;
+  font-family: var(--mono);
+}
+td.k {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+td.w {
+  white-space: normal;
+  min-width: 220px;
+}
+tbody tr:hover {
+  background: var(--sunk);
+}
+tbody tr.sel {
+  background: var(--signal-wash);
+}
+tr.sum td {
+  border-bottom: none;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+}
+caption {
+  caption-side: bottom;
+  text-align: left;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+td a {
+  font-weight: 600;
+}
+
+/* ---- chips ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+}
+.chip.ok {
+  color: var(--live);
+  border-color: currentColor;
+}
+.chip.run {
+  color: var(--signal);
+  border-color: currentColor;
+}
+.chip.bad {
+  color: var(--seal);
+  border-color: currentColor;
+}
+.chip.warn {
+  color: var(--warn);
+  border-color: currentColor;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.key i {
+  width: 16px;
+  height: 9px;
+  flex: none;
+  border-radius: 1px;
+  font-style: normal;
+  border: 1px solid var(--rule);
+}
+
+/* ---- lifecycle strip: what has to happen before a backtest can run ---- */
+.flow {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.flow .step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+  border-right: 1px solid var(--rule-soft);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.flow .step:last-child {
+  border-right: none;
+}
+.flow .step b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.flow .mark {
+  font-family: var(--mono);
+  font-size: 11px;
+  flex: none;
+}
+.flow .step.done .mark {
+  color: var(--live);
+}
+.flow .step.blocked {
+  background: var(--seal-wash);
+}
+.flow .step.blocked .mark,
+.flow .step.blocked b {
+  color: var(--seal);
+}
+.flow .step.ready {
+  background: var(--signal-wash);
+}
+.flow .step.ready .mark,
+.flow .step.ready b {
+  color: var(--signal);
+}
+.panel.locked {
+  background: var(--sunk);
+}
+.panel.locked > header h2 {
+  color: var(--muted);
+}
+
+/* ---- tabs: one screen, one thing at a time ---- */
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid var(--rule);
+  overflow-x: auto;
+}
+.tabs .tab {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--muted);
+  padding: 8px 13px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  margin-bottom: -1px;
+}
+.tabs .tab:hover {
+  color: var(--ink);
+}
+.tabs .tab[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--surface);
+  border-color: var(--rule);
+  border-bottom-color: var(--surface);
+}
+.tabs .tab:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+.tabs .tab u {
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  margin-left: 7px;
+  color: var(--muted);
+}
+
+/* ---- period ribbon: the ML split ---- */
+.ribbon {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--raised);
+  padding: 12px 14px;
+}
+.ribbon .track {
+  display: flex;
+  height: 34px;
+  align-items: stretch;
+}
+.ribbon .band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-inline: 8px;
+  min-width: 0;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+}
+.ribbon .band span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.b-train {
+  background: var(--band-train);
+}
+.b-valid {
+  background: var(--band-valid);
+}
+.b-test {
+  background: var(--band-test);
+}
+.b-purge {
+  background: repeating-linear-gradient(135deg, var(--rule) 0 2px, transparent 2px 5px);
+  flex: none;
+}
+.ribbon .scale {
+  display: flex;
+  margin-top: 5px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.ribbon .scale i {
+  font-style: normal;
+  flex: none;
+}
+.ribbon .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ribbon .legend b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.mini {
+  display: flex;
+  width: 84px;
+  height: 9px;
+  border: 1px solid var(--rule);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.mini i {
+  font-style: normal;
+  min-width: 0;
+}
+
+/* ---- rule builder ---- */
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rule {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 30px minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 0.6fr) minmax(
+      0,
+      0.85fr
+    ) 30px;
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 8px;
+}
+.rule .joint {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+.rule .x {
+  all: unset;
+  cursor: pointer;
+  color: var(--muted);
+  text-align: center;
+  font-family: var(--mono);
+}
+.rule .x:hover {
+  color: var(--seal);
+}
+@media (max-width: 760px) {
+  .rule {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rule .joint {
+    text-align: left;
+  }
+}
+
+/* ---- indicator picker rows ---- */
+.feat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 7px 9px;
+}
+.feat .nm {
+  font-weight: 600;
+  font-size: 13px;
+}
+.feat .warm {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.feat.pinned {
+  border-left: 3px solid var(--warn);
+}
+
+/* ---- plot layer list ---- */
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+.layer input {
+  width: auto;
+  flex: none;
+}
+.layer .sw {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  flex: none;
+}
+.layer .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer .pane {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.layer select {
+  width: auto;
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+/* ---- readout ---- */
+.readout {
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  overflow: hidden;
+}
+.readout div {
+  background: var(--raised);
+  padding: 9px 11px;
+}
+.readout dt {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.readout dd {
+  margin: 1px 0 0;
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 500;
+}
+.readout dd small {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.readout dd.up {
+  color: var(--live);
+}
+.readout dd.down {
+  color: var(--seal);
+}
+
+/* ---- charts ---- */
+.chart {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  display: block;
+}
+.chart .grid {
+  stroke: var(--rule-soft);
+  stroke-width: 1;
+}
+.chart .axis {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+.chart text {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.chart .px {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.chart .bandfill {
+  fill: var(--signal);
+  opacity: 0.13;
+}
+.chart .bandline {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+.chart .s1 {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart .s2 {
+  fill: none;
+  stroke: var(--plot2);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.chart .s3 {
+  fill: none;
+  stroke: var(--plot3);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.chart .bm {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.chart .hb {
+  fill: var(--signal);
+}
+.chart .hb.neg {
+  fill: var(--seal);
+}
+.chart .cap {
+  fill: var(--signal);
+}
+.chart .marker {
+  fill: var(--live);
+}
+.chart .marker.sell {
+  fill: var(--seal);
+}
+.chart .osc {
+  fill: none;
+  stroke: var(--plot2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.chart .ref {
+  stroke: var(--plot2);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.45;
+}
+.chart .hb.quiet {
+  fill: var(--plot3);
+  opacity: 0.32;
+}
+.chart text.rlab {
+  fill: var(--plot2);
+}
+.plotlegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plotlegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.plotlegend i {
+  width: 18px;
+  height: 3px;
+  flex: none;
+  font-style: normal;
+}
+
+/* ---- notes ---- */
+.note {
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--signal);
+  background: var(--raised);
+  border-radius: 3px;
+  padding: 10px 13px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.note b {
+  color: var(--ink);
+}
+.note.sealnote {
+  border-left-color: var(--seal);
+}
+.note.warnnote {
+  border-left-color: var(--warn);
+}
+.note + .note {
+  margin-top: 9px;
+}
+
+/* ---- gate ---- */
+.gatewrap {
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 22px;
+  display: flex;
+  justify-content: center;
+}
+.gate {
+  background: var(--surface);
+  border: 1px solid var(--seal);
+  border-radius: 4px;
+  max-width: 620px;
+  width: 100%;
+  box-shadow: 0 10px 32px rgba(26, 33, 30, 0.22);
+}
+.gate > header {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--seal-wash);
+}
+.gate > header h2 {
+  font-size: 16px;
+}
+.gate > header p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.gate .body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gate footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.gate footer .left {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cands {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cand {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 8px 10px;
+  background: var(--raised);
+  cursor: pointer;
+}
+.cand.on {
+  border-color: var(--signal);
+  background: var(--signal-wash);
+}
+.cand .hp {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.cand .why {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.cand .sc {
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: right;
+}
+.cand .sc em {
+  font-style: normal;
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.prog {
+  height: 7px;
+  border: 1px solid var(--rule);
+  border-radius: 1px;
+  background: var(--sunk);
+  overflow: hidden;
+  min-width: 88px;
+}
+.prog i {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--rule);
+    padding-block: 14px;
+  }
+  .rail .stages {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+  .cols.two,
+  .cols.plot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .head h1 {
+    font-size: 21px;
+  }
+}
+
+/* ---- The four states every data-driven view renders (S-12). The wireframes
+   show the success state only, so these are the three the real app needs:
+   a skeleton while the first read is in flight, a sentence plus an action when
+   there is nothing, and the error code beside the message when a read is
+   refused. */
+.skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.skeleton-row {
+  display: block;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--sunk);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.skeleton-row:nth-child(2) {
+  width: 82%;
+}
+.skeleton-row:nth-child(3) {
+  width: 64%;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row {
+    animation: none;
+  }
+}
+.panel.empty,
+.panel.error {
+  padding: 18px 16px;
+}
+.panel.empty p,
+.panel.error p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  max-width: 64ch;
+}
+.panel.error h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--seal);
+}
+.panel.error .k {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--seal);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

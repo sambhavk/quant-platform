@@ -1,0 +1,36 @@
+/*
+ * What the locked design's own stylesheet does not define.
+ *
+ * `wireframe.css` is the design as delivered and stays byte-for-byte, so a
+ * class it never declared cannot be added there. Everything here is a class
+ * the ported screens need and the design did not name, which is better than
+ * the same static rule written inline at a dozen call sites. Dynamic values -
+ * a bar's width, a series' colour - stay inline, because only the render
+ * knows them.
+ */
+.plotlegend .axis {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* A paragraph that introduces the block under it rather than sitting in it. */
+.spaced {
+  margin-bottom: 18px;
+}
+
+/* A label and its badge on one line, centred against each other. */
+.inline-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A select or checkbox that takes its content's width, not the field's. */
+.auto-width {
+  width: auto;
+}
+
+/* A date field in a filter bar: wide enough for an ISO date, no wider. */
+.field.date {
+  flex: 0 1 150px;
+}
