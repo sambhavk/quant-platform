@@ -17,12 +17,19 @@ node_modules/
 frontend/dist/
 .vite/
 
-# Local runtime data
-var/
+# Local runtime data: model artifacts and CSV scratch
+runtime/
 .env
 .env.local
+
+# The design specification this platform was generated from; local reference only
+spec/
 
 # Editors / OS
 .DS_Store
 .idea/
 .vscode/
+
+# Playwright writes a failure trace and a page snapshot per run
+frontend/test-results/
+frontend/playwright-report/
