@@ -68,13 +68,22 @@ const PlotBody = ({ symbol }: PlotBodyProps) => {
     drawn !== null,
   );
   /**
+   * Ticking a layer draws it at once. What the button pinned was the pair of
+   * dates, not the layer list, so the frame is read for the drawn span's dates
+   * and whatever is ticked now: a half-typed date still cannot reach the
+   * server, and a tick no longer has to wait for a press to be honoured.
+   *
    * A plot with no layers ticked asks for no frame. The flag is held here
    * rather than read back off the query, because a disabled query reports
    * itself as pending forever: waiting on it would leave the chart loading
    * for a span whose bars had already arrived.
    */
-  const isFrameWanted = drawn !== null && drawn.indicatorConfigIds.length > NO_ITEMS;
-  const frame = useIndicatorFrame(drawn ?? pending, isFrameWanted);
+  const framed: PlotSpan | null = useMemo(
+    () => (drawn === null ? null : { ...drawn, indicatorConfigIds: [...selected] }),
+    [drawn, selected],
+  );
+  const isFrameWanted = framed !== null && framed.indicatorConfigIds.length > NO_ITEMS;
+  const frame = useIndicatorFrame(framed ?? pending, isFrameWanted);
 
   const layers: readonly IndicatorRegistryEntry[] = indicators.data?.items ?? [];
   const plot = usePlotModel(bars.data, frame.data, layers);
