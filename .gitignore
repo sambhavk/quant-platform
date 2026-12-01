@@ -30,6 +30,10 @@ spec/
 .idea/
 .vscode/
 
+# Claude Code's own directory: its settings, and the worktrees it checks out
+# inside the repository for work that must not touch the main checkout
+.claude/
+
 # Playwright writes a failure trace and a page snapshot per run
 frontend/test-results/
 frontend/playwright-report/
