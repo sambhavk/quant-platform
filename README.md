@@ -110,34 +110,50 @@ make worker             # terminal 4, if the code you want is in a job
 code stops right there and you get a prompt - no setup, nothing to attach.
 That is the whole reason the per-process targets exist (D-2).
 
-In VS Code, `.vscode/launch.json` holds the configurations: **Backend: API**,
-**Backend: worker** and **Backend: this test file** launch under the debugger,
-and two attach configurations connect to the `-debug` targets below. Each one
-runs from the repository root with `backend/.venv`, so `.env` and the relative
-settings resolve where `make api` puts them. The file is git-ignored, so it is
-yours to edit.
+In VS Code, `.vscode/launch.json` holds one entry per checkout, each a
+compound that launches both processes: **main: API + worker**, and one named
+after each worktree. Select it in the Run and Debug panel and press F5; `stopAll`
+means stopping either half stops both, so a run is never left half up. Both
+halves are launches rather than attaches, so a breakpoint on a startup path is
+reached without anything to connect to first. **Backend: this test file** debugs
+the test under the cursor. The file is git-ignored, so it is yours to edit.
 
-Two things that file gets right and a hand-written config easily does not. The
-module-level app instance is `application`, not `app`, so the uvicorn target is
-`app.main:application`. And the module path is `app.main`, never
+A compound per checkout, rather than a configuration per process, because the
+two processes are halves of one stack: a request handler is the API, and
+anything inside a backtest, a fit or a search is the worker, so a session that
+can only break in one of them breaks in the wrong one half the time. The worker
+half pins `QP_WORKER_CONCURRENCY=1`: above one, workers run on threads, and
+stepping through a job is only legible on the main thread.
+
+Every compound binds the API to 8000, so one checkout is debuggable at a time.
+That is deliberate - the second to start fails on the port rather than running
+behind a dev server proxying to the first.
+
+Four things those configurations get right and a hand-written one easily does
+not. The module-level app instance is `application`, not `app`, so the uvicorn
+target is `app.main:application`. The module path is `app.main`, never
 `backend.app.main`: `app` is the installed package, and reaching it through
 `backend.` builds a second copy of every module from the same files - two
-`Settings` classes, two settings caches, two registries. It also leaves
-`--reload` off, because the reloader runs the app in a child process and a
-breakpoint can be hit where the debugger is not attached.
+`Settings` classes, two settings caches, two registries. `--reload` is left off,
+because the reloader runs the app in a child process and a breakpoint can be hit
+where the debugger is not attached. And each entry names both the working
+directory and the interpreter of its own checkout.
 
-For an IDE debugger, `make api-debug` and `make worker-debug` run the same
-processes under `debugpy` and wait for something to attach before serving or
-claiming, so a breakpoint on a startup path is reached rather than passed.
-Attach to `127.0.0.1:5678` for the API and `:5679` for the worker (VS Code:
-"Python Debugger: Remote Attach"; PyCharm: a Python Debug Server configuration).
-`make api-debug DEBUG_PORT=5690` moves the port.
+That last one is the whole trick to debugging a worktree, and it fails quietly
+if you get it half right. The working directory decides where `.env` and the
+relative settings (`runtime/models`, `runtime/exports`) resolve from. The
+interpreter decides where `import app` resolves from: each `backend/.venv` holds
+an editable install pinned by absolute path to the backend it was created in, so
+a `cwd` pointed at a worktree with the main checkout's interpreter debugs
+main-checkout code while looking like it does not. A worktree therefore needs its
+own virtualenv - `cd <worktree> && make install` - before it can be debugged, and
+its configuration must name that interpreter. Because the two checkouts share one
+Postgres, a worktree's entry also names `QP_MODEL_ARTIFACT_DIR` and
+`QP_EXPORT_TEMP_DIR` absolutely against the main checkout, so a model fitted from
+the worktree lands where the rows in that database say it is.
 
-Which process holds the code matters. A request handler, a router or a
-validation refusal is the API. Anything inside a backtest, a fit or a search
-runs in the worker, and `make worker-debug` pins `QP_WORKER_CONCURRENCY=1` for
-that reason: above one, workers run on threads, and stepping through a job is
-only legible on the main thread.
+Opening the worktree as its own VS Code window is the other way to do it: every
+`${workspaceFolder}` then points there and the main entry works unchanged.
 
 Two things to know about running three processes under one make. The output of
 the three is interleaved and unlabelled, so `make up 2>&1 | tee runtime/up.log`
@@ -202,6 +218,23 @@ screen asking which ticker you meant. Every
 data-driven region renders one of four states - loading, empty, error with its
 `error_code`, success - through a single `AsyncSection`, so a screen cannot
 forget one.
+
+### The ticker plot
+
+The plot stacks panes that share one time scale: candles and volume on top,
+then one pane per oscillator, the way a price terminal reads. Moving the
+pointer draws a crosshair through all of them at once, and each pane says what
+it is worth at that session in its own top-left corner - the price pane its
+open, high, low, close and volume, every other pane its indicator's value.
+
+This is the one screen that uses a charting library,
+[Lightweight Charts](https://github.com/tradingview/lightweight-charts)
+(Apache 2.0, about 60 kB gzipped). Candles, a volume histogram, resizable
+panes on a shared scale and a magnet crosshair are its subject rather than
+ours; an equity curve is a line, so the rest of the platform keeps the
+design's own inline SVG chart. A canvas has nothing a screen reader can walk,
+so the plot carries `role="img"` with a sentence and the same figures follow
+in a visually-hidden table - no chart here is chart-only.
 
 `src/types/api.ts` is generated from the backend's own OpenAPI document with
 `make api-types` (the API must be running). Nothing in `src/` hand-writes a

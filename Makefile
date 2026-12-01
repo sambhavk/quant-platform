@@ -36,18 +36,9 @@ WEB_PORT ?= 5173
 
 DB_READY_TIMEOUT_SECONDS := 60
 
-# Where a debugger attaches. The worker takes the next port so both can be
-# debugged at once. Loopback only: an open debug port is remote code execution.
-DEBUG_HOST := 127.0.0.1
-DEBUG_PORT ?= 5678
-WORKER_DEBUG_PORT ?= 5679
-# -Xfrozen_modules=off and the validation switch are debugpy's own advice: with
-# frozen modules on it warns that it may miss breakpoints.
-DEBUG_ENV := PYDEVD_DISABLE_FILE_VALIDATION=1
-DEBUG_SERVER := python -Xfrozen_modules=off -m debugpy --listen
 
-.PHONY: help up down tools install db db-stop migrate seed api api-debug \
-	worker worker-debug web test test-web check check-api check-web fmt fmt-web api-types
+.PHONY: help up down tools install db db-stop migrate seed api worker web \
+	test test-web check check-api check-web fmt fmt-web api-types
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -100,20 +91,8 @@ seed: ## Sync the calendar, one symbol and the benchmark so a fresh clone has so
 api: ## Run the FastAPI process
 	$(UV) python -m app.main
 
-# --wait-for-client, so a breakpoint on a startup path is reached rather than
-# passed before the debugger is there. Nothing serves until you attach.
-api-debug: ## Run the API, waiting for a debugger to attach before it serves
-	@echo "waiting for a debugger on $(DEBUG_HOST):$(DEBUG_PORT)"
-	$(DEBUG_ENV) $(UV) $(DEBUG_SERVER) $(DEBUG_HOST):$(DEBUG_PORT) --wait-for-client -m app.main
-
 worker: ## Run the job worker process
 	$(UV) python -m app.worker
-
-# One worker, whatever the environment says: above one they run on threads, and
-# stepping through a job is only legible on the main thread (S-6.18).
-worker-debug: ## Run the worker, waiting for a debugger to attach before it claims
-	@echo "waiting for a debugger on $(DEBUG_HOST):$(WORKER_DEBUG_PORT)"
-	QP_WORKER_CONCURRENCY=1 $(DEBUG_ENV) $(UV) $(DEBUG_SERVER) $(DEBUG_HOST):$(WORKER_DEBUG_PORT) --wait-for-client -m app.worker
 
 web: ## Run the Vite dev server
 	cd $(FRONTEND) && npm run dev

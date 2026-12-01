@@ -28,10 +28,6 @@ dev = [
     "import-linter>=2.1",
     "mutmut>=2.5",
     "pandas-stubs>=2.2",
-    # The debug server `make api-debug` and `make worker-debug` run under. A
-    # socket debugger rather than pdb, because the processes `make up` starts
-    # share one terminal and cannot own stdin for a prompt.
-    "debugpy>=1.8",
 ]
 
 [tool.uv]
