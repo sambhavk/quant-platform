@@ -76,8 +76,6 @@ export const COPY = {
     layersTitle: 'Layers',
     fetchNeeded: 'sessions will be fetched when you press Plot this span',
     nothingToFetch: 'Every session in this span is already stored.',
-    priceAxis: 'Price',
-    oscillatorAxis: 'Oscillator',
     empty: 'Nothing plotted yet. Pick a span and press Plot this span.',
   },
   indicators: {

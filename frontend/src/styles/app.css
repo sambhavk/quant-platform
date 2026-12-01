@@ -8,6 +8,48 @@
  * a bar's width, a series' colour - stay inline, because only the render
  * knows them.
  */
+/*
+ * The ticker plot's canvas. The library sizes itself to this box, so the
+ * height is set by the component - it grows with every pane added under the
+ * price - and the width is whatever the panel gives it.
+ */
+.candlechart {
+  width: 100%;
+}
+
+/*
+ * One pane's figures, inside the pane they describe. Absolute against the
+ * pane's own element, and transparent to the pointer so the crosshair it is
+ * reading still tracks underneath it.
+ */
+.paneread {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  pointer-events: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.paneread .ttl {
+  font-family: var(--sans);
+  font-weight: 600;
+  color: var(--ink);
+}
+.paneread .fig {
+  display: inline-flex;
+  gap: 4px;
+}
+.paneread .lbl {
+  color: var(--muted);
+}
+
 .plotlegend .axis {
   font-weight: 400;
   color: var(--muted);
