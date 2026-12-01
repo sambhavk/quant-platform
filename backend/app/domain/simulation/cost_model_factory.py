@@ -11,6 +11,7 @@ from typing import Any
 
 from app.domain.exchanges.exchange_adapter import ExchangeAdapter
 from app.domain.simulation.cost_model import CostModel
+from app.domain.simulation.cost_model_config import CostModelConfig
 from app.domain.simulation.cost_model_registry import CostModelRegistry
 from app.domain.simulation.impact_model import ImpactModel
 from app.domain.simulation.impact_model_registry import ImpactModelRegistry
@@ -36,7 +37,7 @@ class CostModelFactory:
                     "exchange_keys": list(definition.exchange_keys),
                 }
             )
-        config = definition.config_model.model_validate(overrides)
+        config = self.parse_config(key, overrides)
         return definition.builder(
             config=config,
             impact_model=self._create_impact_model(
@@ -44,6 +45,13 @@ class CostModelFactory:
             ),
             exchange_keys=definition.exchange_keys,
         )
+
+    def parse_config(self, key: str, overrides: dict[str, Any]) -> CostModelConfig:
+        """The cost model's own config, parsed through its own model. Public
+        because the run row records what the overrides resolved to, and a
+        second parser would let the record disagree with the simulation
+        (S-25.2 G-7)."""
+        return self._registry.get(key).config_model.model_validate(overrides)
 
     def _create_impact_model(self, key: str, parameters: dict[str, Any]) -> ImpactModel:
         definition = self._impact_model_registry.get(key)

@@ -14,10 +14,16 @@ HEALTH: Final = "/health"
 SYMBOLS: Final = "/symbols"
 SYMBOL_BY_ID: Final = "/symbols/{symbol_id}"
 SYMBOL_COVERAGE: Final = "/symbols/{symbol_id}/coverage"
+# Resolution replaces creation: the locked UI has no add form, and two
+# creators for one state is two ways to get it wrong (S-25.2 G-2).
+SYMBOL_RESOLVE: Final = "/symbols/resolve"
 
 MARKET_DATA_CALENDAR_SYNC: Final = "/market-data/calendar/sync"
 MARKET_DATA_SYNC: Final = "/market-data/sync"
 MARKET_DATA_BARS: Final = "/market-data/bars"
+MARKET_DATA_PLAN: Final = "/market-data/plan"
+# The split preview the Periods tab draws before any version exists (G-4).
+MARKET_DATA_PERIODS: Final = "/market-data/periods"
 
 CATALOG_PREFIX: Final = "/catalog"
 CATALOG_EXCHANGES: Final = "/catalog/exchanges"
@@ -35,6 +41,12 @@ CATALOG_BENCHMARK_POLICIES: Final = "/catalog/benchmark-policies"
 CATALOG_METRICS: Final = "/catalog/metrics"
 CATALOG_STRATEGY_KINDS: Final = "/catalog/strategy-kinds"
 CATALOG_SEARCH_METHODS: Final = "/catalog/search-methods"
+
+INDICATORS: Final = "/indicators"
+INDICATOR_BY_KEY: Final = "/indicators/{indicator_key}"
+INDICATOR_VERSIONS: Final = "/indicators/{indicator_key}/versions"
+INDICATOR_VERSION_BY_NUMBER: Final = "/indicators/{indicator_key}/versions/{version_number}"
+INDICATOR_STRATEGIES: Final = "/indicators/{indicator_key}/strategies"
 
 STRATEGIES: Final = "/strategies"
 STRATEGY_BY_ID: Final = "/strategies/{strategy_id}"
@@ -57,6 +69,7 @@ RUN_EXPORT: Final = "/runs/{run_id}/export"
 JOBS: Final = "/jobs"
 JOB_BY_ID: Final = "/jobs/{job_id}"
 JOB_CANCEL: Final = "/jobs/{job_id}/cancel"
+JOB_RETRY: Final = "/jobs/{job_id}/retry"
 
 METRICS_SUMMARY: Final = "/metrics/summary"
 
@@ -72,3 +85,11 @@ HTTP_STATUS_NO_CONTENT: Final = 204
 # schema promoted to a column. Anything else is ERR_UNSORTABLE_METRIC.
 RUN_SORT_KEY_CREATED_AT: Final = "created_at"
 SORTABLE_RUN_KEYS: Final[tuple[str, ...]] = (*PROMOTED_METRIC_KEYS, RUN_SORT_KEY_CREATED_AT)
+
+# The System screen (S-25.2 G-6). The checkers behind these have integration
+# tests and had no HTTP surface at all.
+SYSTEM_ARTIFACTS: Final = "/system/artifacts"
+SYSTEM_ARTIFACTS_CHECK: Final = "/system/artifacts/check"
+SYSTEM_ARTIFACT_ORPHANS: Final = "/system/artifacts/orphans"
+SYSTEM_REGISTRY_CONSISTENCY: Final = "/system/registry-consistency"
+SYSTEM_BARS: Final = "/system/bars"

@@ -15,10 +15,17 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.postgres import PostgresContainer
 
+from app.config.settings import Settings
 from app.constants.market import VENDOR_KEY_YFINANCE
+from app.dependencies import build_registries
 from app.domain.exchanges.exchange_settings import ExchangeSettings
 from app.domain.exchanges.nse_exchange_adapter import NseExchangeAdapter
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
+from app.repositories.postgres_indicator_config_repository import (
+    PostgresIndicatorConfigRepository,
+)
+from app.services.indicator_registry_service import IndicatorRegistryService
+from app.services.parameter_resolver import ParameterResolver
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 POSTGRES_IMAGE = "postgres:16-alpine"
@@ -90,6 +97,43 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
 @pytest.fixture(scope="session")
 def session_factory(migrated_engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=migrated_engine, expire_on_commit=False, future=True)
+
+
+@pytest.fixture
+def clean_indicator_configs(migrated_engine: Engine) -> Iterator[None]:
+    """One test's saved indicator versions must not change another's version
+    numbers, so the table is emptied per test and the registry reseeds from
+    the definitions. The pins go first: the foreign key is RESTRICT, which is
+    the invariant a delete test depends on.
+    """
+    _truncate_indicator_configs(migrated_engine)
+    yield
+    _truncate_indicator_configs(migrated_engine)
+
+
+def _truncate_indicator_configs(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM indicator_configs_strategy_versions"))
+        connection.execute(text("DELETE FROM indicator_configs"))
+
+
+@pytest.fixture
+def active_indicator_config_ids(
+    session_factory: sessionmaker[Session], clean_indicator_configs: None
+) -> dict[str, int]:
+    """Every registered indicator's active configuration id (S-25.2 G-1).
+
+    The registry service materialises a configuration per indicator from its
+    definition's defaults. A strategy config built by hand needs a real id to
+    pin, because the version insert writes the pin row from it.
+    """
+    registries = build_registries(Settings(), session_factory)
+    service = IndicatorRegistryService(
+        registries.indicators,
+        PostgresIndicatorConfigRepository(session_factory),
+        ParameterResolver(lambda key: registries.indicators.get(key).parameters),
+    )
+    return service.active_configuration_ids()
 
 
 @pytest.fixture(scope="session")

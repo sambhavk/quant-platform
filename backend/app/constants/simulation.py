@@ -136,3 +136,31 @@ TRADE_LOG_COLUMNS: Final[tuple[str, ...]] = (
     TRADE_LOG_COLUMN_POSITION_AFTER,
 )
 BENCHMARK_POLICY_LABEL_BUY_AND_HOLD: Final = "Buy and hold the benchmark index"
+
+# How the Compare screen lays several runs on one axis (S-25.2 G-8). Session
+# ordinals rather than dates by default, because the runs cover different
+# ranges and two of them may be on different tickers: absolute dates would
+# draw them side by side instead of on top of each other.
+COMPARISON_QUERY_ALIGN: Final = "align"
+COMPARISON_QUERY_NORMALIZE: Final = "normalize"
+COMPARISON_ALIGN_DATE: Final = "date"
+COMPARISON_ALIGN_SESSION_ORDINAL: Final = "session_ordinal"
+COMPARISON_ALIGNMENTS: Final[tuple[str, ...]] = (
+    COMPARISON_ALIGN_DATE,
+    COMPARISON_ALIGN_SESSION_ORDINAL,
+)
+DEFAULT_COMPARISON_ALIGN: Final = COMPARISON_ALIGN_SESSION_ORDINAL
+
+# Every curve starts at 100 on its own first session, which is what makes two
+# runs of different capital comparable at a glance.
+COMPARISON_NORMALIZE_NONE: Final = "none"
+COMPARISON_NORMALIZE_INDEX_100: Final = "index_100"
+COMPARISON_NORMALIZATIONS: Final[tuple[str, ...]] = (
+    COMPARISON_NORMALIZE_NONE,
+    COMPARISON_NORMALIZE_INDEX_100,
+)
+DEFAULT_COMPARISON_NORMALIZE: Final = COMPARISON_NORMALIZE_INDEX_100
+# The first session of the ordinal axis, which is a session count and so
+# starts at one rather than at zero.
+FIRST_ORDINAL: Final = 1
+INDEX_BASE: Final = 100.0

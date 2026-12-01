@@ -23,6 +23,7 @@ from app.constants.endpoints import (
     STRATEGY_VERSIONS,
 )
 from app.constants.jobs import JOB_TYPE_HYPERPARAMETER_SEARCH, JOB_TYPE_MODEL_FIT
+from app.constants.strategies import CONFIG_FIELD_LEARNER_KEY
 from app.exceptions.ambiguous_fit_source_error import AmbiguousFitSourceError
 from app.exceptions.search_run_version_mismatch_error import SearchRunVersionMismatchError
 from app.exceptions.strategy_version_not_found_error import StrategyVersionNotFoundError
@@ -30,12 +31,14 @@ from app.exceptions.trained_model_missing_error import TrainedModelMissingError
 from app.exceptions.training_not_applicable_error import TrainingNotApplicableError
 from app.exceptions.trial_not_in_search_error import TrialNotInSearchError
 from app.exceptions.validation_period_required_error import ValidationPeriodRequiredError
+from app.models.api.hyperparameter_search_payload import HyperparameterSearchPayload
 from app.models.api.job_accepted_response import JobAcceptedResponse
-from app.models.api.job_payloads import HyperparameterSearchPayload, ModelFitPayload
+from app.models.api.model_fit_payload import ModelFitPayload
 from app.models.api.page import Page
 from app.models.api.search_request import SearchRequest
 from app.models.api.strategy_create_request import StrategyCreateRequest
 from app.models.api.strategy_detail_response import StrategyDetailResponse
+from app.models.api.strategy_list_response import StrategyListResponse
 from app.models.api.strategy_response import StrategyResponse
 from app.models.api.strategy_summary import StrategySummary
 from app.models.api.strategy_version_create_request import StrategyVersionCreateRequest
@@ -60,12 +63,13 @@ from app.routers.pagination import (
 )
 from app.routers.providers import (
     RegistryContainer,
-    get_indicator_parameter_resolver,
+    get_indicator_registry_service,
     get_job_repository,
     get_label_parameter_resolver,
     get_learner_parameter_resolver,
     get_registries,
     get_search_run_repository,
+    get_strategy_list_service,
     get_strategy_read_repository,
     get_strategy_write_repository,
     get_symbol_repository,
@@ -77,7 +81,9 @@ from app.routers.strategy_version_assembler import (
     VersionDraft,
     VersionPeriods,
 )
+from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.parameter_resolver import ParameterResolver
+from app.services.strategy_list_service import StrategyListService
 from app.services.window_validator import WindowValidator
 
 router = APIRouter(tags=["strategies"])
@@ -90,7 +96,10 @@ InjectedJobs = Annotated[JobRepository, Depends(get_job_repository)]
 InjectedTrainedModels = Annotated[TrainedModelRepository, Depends(get_trained_model_repository)]
 InjectedSearchRuns = Annotated[SearchRunRepository, Depends(get_search_run_repository)]
 InjectedWindows = Annotated[WindowValidator, Depends(get_window_validator)]
-InjectedIndicatorResolver = Annotated[ParameterResolver, Depends(get_indicator_parameter_resolver)]
+InjectedListing = Annotated[StrategyListService, Depends(get_strategy_list_service)]
+InjectedIndicatorRegistry = Annotated[
+    IndicatorRegistryService, Depends(get_indicator_registry_service)
+]
 InjectedLearnerResolver = Annotated[ParameterResolver, Depends(get_learner_parameter_resolver)]
 InjectedLabelResolver = Annotated[ParameterResolver, Depends(get_label_parameter_resolver)]
 KindQuery = Annotated[str | None, Query(min_length=1)]
@@ -99,7 +108,7 @@ KindQuery = Annotated[str | None, Query(min_length=1)]
 def _assembler(
     kind: str,
     registries: RegistryContainer,
-    indicator_resolver: ParameterResolver,
+    indicator_registry: IndicatorRegistryService,
     learner_resolver: ParameterResolver,
     label_resolver: ParameterResolver,
     windows: WindowValidator,
@@ -110,7 +119,7 @@ def _assembler(
     return StrategyVersionAssembler(
         config_model=definition.config_model,
         requires_training=definition.requires_training,
-        indicator_resolver=indicator_resolver,
+        indicator_registry=indicator_registry,
         learner_resolver=learner_resolver,
         label_resolver=label_resolver,
         window_validator=windows,
@@ -152,18 +161,20 @@ def _assert_trainable(view: StrategyVersionView, registries: RegistryContainer) 
         )
 
 
-@router.get(STRATEGIES, response_model=Page[StrategyResponse])
+@router.get(STRATEGIES, response_model=Page[StrategyListResponse])
 def list_strategies(
-    strategies: InjectedStrategies,
+    listing: InjectedListing,
     limit: LimitQuery = DEFAULT_LIMIT,
     offset: OffsetQuery = DEFAULT_OFFSET,
     kind: KindQuery = None,
     include_archived: bool = False,
-) -> Page[StrategyResponse]:
-    rows = strategies.list_strategies(limit, offset, kind, include_archived)
+) -> Page[StrategyListResponse]:
+    """Every column the Strategies table prints, including the two it has to
+    derive - "Can it run?" and whether the pinned indicator configurations are
+    still the active ones (S-25.2 G-3)."""
     return paginate(
-        [StrategyResponse.from_summary(row) for row in rows],
-        strategies.count_strategies(kind, include_archived),
+        list(listing.list_rows(limit, offset, kind, include_archived)),
+        listing.count_rows(kind, include_archived),
         limit,
         offset,
     )
@@ -176,10 +187,17 @@ def create_strategy(
     symbols: InjectedSymbols,
     registries: InjectedRegistries,
     windows: InjectedWindows,
-    indicator_resolver: InjectedIndicatorResolver,
+    indicator_registry: InjectedIndicatorRegistry,
     learner_resolver: InjectedLearnerResolver,
     label_resolver: InjectedLabelResolver,
 ) -> StrategyResponse:
+    """A body with no `config` saves the strategy alone: a draft with no
+    version, which the Strategies table shows as `draft_only` until the first
+    version is saved (decision D-A)."""
+    # Asked before the branch, because a draft body has no config for the
+    # assembler to validate the kind through and the strategies CHECK would
+    # otherwise answer an unknown kind with a 500 (S-25.2 G-3).
+    registries.strategy_kinds.get(request.kind)
     symbol = symbols.get(request.symbol_id)
     periods = VersionPeriods(
         training_start=request.training_start,
@@ -187,19 +205,26 @@ def create_strategy(
         validation_start=request.validation_start,
         validation_end=request.validation_end,
     )
-    draft = _assembler(
-        request.kind, registries, indicator_resolver, learner_resolver, label_resolver, windows
-    ).assemble(
-        request.config, request.parameter_choices, request.allow_short, periods, symbol.exchange_key
-    )
-    saved = strategies.create_with_first_version(
+    version = None
+    if request.config is not None:
+        draft = _assembler(
+            request.kind, registries, indicator_registry, learner_resolver, label_resolver, windows
+        ).assemble(
+            request.config,
+            request.parameter_choices,
+            request.allow_short,
+            periods,
+            symbol.exchange_key,
+        )
+        version = _version_summary(draft, request.version_seed, periods)
+    saved = strategies.create(
         StrategySummary(
             name=request.name,
             kind=request.kind,
             symbol_id=request.symbol_id,
             description=request.description,
         ),
-        _version_summary(draft, request.seed, periods),
+        version,
     )
     return StrategyResponse.from_summary(strategies.get_with_versions(saved.id or 0))
 
@@ -235,7 +260,7 @@ def create_strategy_version(
     symbols: InjectedSymbols,
     registries: InjectedRegistries,
     windows: InjectedWindows,
-    indicator_resolver: InjectedIndicatorResolver,
+    indicator_registry: InjectedIndicatorRegistry,
     learner_resolver: InjectedLearnerResolver,
     label_resolver: InjectedLabelResolver,
 ) -> StrategyVersionResponse:
@@ -251,7 +276,7 @@ def create_strategy_version(
         validation_end=request.validation_end,
     )
     draft = _assembler(
-        strategy.kind, registries, indicator_resolver, learner_resolver, label_resolver, windows
+        strategy.kind, registries, indicator_registry, learner_resolver, label_resolver, windows
     ).assemble(
         request.config, request.parameter_choices, request.allow_short, periods, symbol.exchange_key
     )
@@ -282,8 +307,11 @@ def start_hyperparameter_search(
     _assert_trainable(view, registries)
     if view.validation_start is None or view.validation_end is None:
         raise ValidationPeriodRequiredError(details={"strategy_version_id": version_id})
+    _assert_method_exists(view, registries, request.search_key)
     payload = HyperparameterSearchPayload(
-        strategy_version_id=version_id, objective_key=request.objective_key
+        strategy_version_id=version_id,
+        objective_key=request.objective_key,
+        search_key=request.search_key,
     )
     return accepted(jobs, JOB_TYPE_HYPERPARAMETER_SEARCH, payload, request.idempotency_key)
 
@@ -298,11 +326,21 @@ def start_model_fit(
     strategy_reads: InjectedStrategyReads,
     registries: InjectedRegistries,
     search_runs: InjectedSearchRuns,
+    windows: InjectedWindows,
     jobs: InjectedJobs,
 ) -> JobAcceptedResponse:
+    """One call does the gate's one button: confirm, refit, and run the test
+    period on success (S-25.2 G-5)."""
     view = _required_version_view(strategy_reads, strategy_id, version_id)
     _assert_trainable(view, registries)
     _assert_one_fit_source(request, view, search_runs)
+    if request.run_test_period_after:
+        # Refused before the fit is queued, because the run that follows it
+        # has to be legal too: a confirmation whose test window overlaps the
+        # training period would otherwise fit a model and then fail (G-4).
+        windows.validate_test_window(
+            view.period_set(request.test_start, request.test_end), view.exchange_key
+        )
     payload = ModelFitPayload(
         strategy_version_id=version_id,
         search_run_id=request.search_run_id,
@@ -312,8 +350,26 @@ def start_model_fit(
             if request.hyperparameters is not None
             else None
         ),
+        fitted_on=request.fitted_on,
+        run_test_period_after=request.run_test_period_after,
+        test_start=request.test_start,
+        test_end=request.test_end,
     )
     return accepted(jobs, JOB_TYPE_MODEL_FIT, payload, request.idempotency_key)
+
+
+def _assert_method_exists(
+    view: StrategyVersionView,
+    registries: RegistryContainer,
+    search_key: str | None,
+) -> None:
+    """A named method the family does not offer is refused here, so the caller
+    hears about it instead of watching a job fail (R-12). The learner key
+    comes from the version's own config, which is what the registry is keyed
+    by."""
+    if search_key is None:
+        return
+    registries.searches.get_by_search_key(str(view.config[CONFIG_FIELD_LEARNER_KEY]), search_key)
 
 
 def _assert_one_fit_source(

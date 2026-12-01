@@ -97,7 +97,7 @@ def exchange_id(migrated_engine: Engine, exchange_adapter: NseExchangeAdapter) -
 
 @pytest.fixture
 def strategy_version_id(session_factory: sessionmaker[Session], strategy_symbol: int) -> int:
-    created = PostgresStrategyRepository(session_factory).create_with_first_version(
+    created = PostgresStrategyRepository(session_factory).create(
         StrategySummary(name="Run owner", kind=STRATEGY_KIND_ML, symbol_id=strategy_symbol),
         StrategyVersionSummary(config={}, resolved_parameters={}, seed=SEED),
     )

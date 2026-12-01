@@ -23,6 +23,7 @@ from app.exceptions.indicator_computation_error import IndicatorComputationError
 from app.exceptions.insufficient_warmup_error import InsufficientWarmupError
 from app.models.api.resolved_indicator_spec import ResolvedIndicatorSpec
 from app.repositories.bar_repository import BarRepository
+from app.services.bar_coverage import BarCoverage
 from app.services.trading_calendar_service import TradingCalendarService
 
 
@@ -33,11 +34,13 @@ class IndicatorService:
         registry: IndicatorRegistry,
         calendar_service: TradingCalendarService,
         warmup_safety_multiplier: float,
+        bar_coverage: BarCoverage,
     ) -> None:
         self._bar_repository = bar_repository
         self._registry = registry
         self._calendar_service = calendar_service
         self._warmup_safety_multiplier = warmup_safety_multiplier
+        self._bar_coverage = bar_coverage
 
     def build_indicator_frame(
         self,
@@ -47,7 +50,13 @@ class IndicatorService:
         specs: tuple[ResolvedIndicatorSpec, ...],
     ) -> pd.DataFrame:
         warmup_bars = self.warmup_bars(specs)
-        load_start = self._warmup_start(start_date, warmup_bars)
+        # The warmup is what decides how far back this has to reach, so this is
+        # the one place that knows the real span: the calendar is grown far
+        # enough to shift back over it, and only then are the bars fetched for
+        # the span the frame will actually load (R-12 traded away deliberately).
+        self._bar_coverage.ensure_calendar_covers(start_date, end_date, warmup_bars)
+        load_start = self.warmup_start(start_date, warmup_bars)
+        self._bar_coverage.ensure_covered(symbol, load_start, end_date)
         prices = self._bar_repository.get_close_series(symbol, load_start, end_date)
         columns = {spec.column_name: self._compute(spec, prices) for spec in specs}
         frame = pd.DataFrame(columns, index=prices.index)
@@ -67,7 +76,11 @@ class IndicatorService:
         padded = math.ceil(self._warmup_safety_multiplier * longest)
         return max(padded, MINIMUM_WARMUP_BARS)
 
-    def _warmup_start(self, start_date: date, warmup_bars: int) -> date:
+    def warmup_start(self, start_date: date, warmup_bars: int) -> date:
+        """The session the frame has to be loaded from to give `start_date` a
+        full warmup. Public because the fetch plan has to reach back exactly as
+        far as the frame will (S-25.2 G-2); a plan computing its own anchor
+        could disagree with the frame and leave the plot short."""
         try:
             return self._calendar_service.shift_trading_days(start_date, -warmup_bars)
         except CalendarRangeError as exhausted:

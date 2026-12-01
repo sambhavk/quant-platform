@@ -58,6 +58,9 @@ class Job(IdentityMixin, TimestampMixin, Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     progress: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    # What the fraction cannot say: how many of what are done. Each job type
+    # writes its own counters and only it reads them back (S-25.2 G-5).
+    progress_detail: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     worker_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")

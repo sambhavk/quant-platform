@@ -9,6 +9,8 @@ from app.models.orm.data_sync_run import DataSyncRun
 from app.models.orm.exchange import Exchange
 from app.models.orm.hyperparameter_search_run import HyperparameterSearchRun
 from app.models.orm.hyperparameter_search_trial import HyperparameterSearchTrial
+from app.models.orm.indicator_config import IndicatorConfig
+from app.models.orm.indicator_config_strategy_version import IndicatorConfigStrategyVersion
 from app.models.orm.job import Job
 from app.models.orm.strategy import Strategy
 from app.models.orm.strategy_version import StrategyVersion
@@ -26,6 +28,8 @@ __all__ = [
     "Exchange",
     "HyperparameterSearchRun",
     "HyperparameterSearchTrial",
+    "IndicatorConfig",
+    "IndicatorConfigStrategyVersion",
     "Job",
     "Strategy",
     "StrategyVersion",

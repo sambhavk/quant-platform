@@ -60,7 +60,10 @@ BASE_URL = "http://testserver"
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings(model_artifact_dir=tmp_path / "models")
+    """Auto-fetch off, so no assertion in this suite depends on the price
+    vendor: a read that finds a span missing refuses it here, which is the
+    behaviour NullBarCoverage stands for and the one the gate can rely on."""
+    return Settings(model_artifact_dir=tmp_path / "models", auto_fetch_missing_bars=False)
 
 
 @pytest.fixture
@@ -90,6 +93,7 @@ def dependencies(
     session_factory: sessionmaker[Session],
     clean_market_data: None,
     clean_jobs: None,
+    clean_indicator_configs: None,
 ) -> Dependencies:
     return build_dependencies(settings, session_factory)
 
@@ -100,6 +104,7 @@ def app(
     session_factory: sessionmaker[Session],
     clean_market_data: None,
     clean_jobs: None,
+    clean_indicator_configs: None,
 ) -> FastAPI:
     """app.main is imported here rather than at module scope: importing it
     builds the production application, which caches Settings from the
@@ -145,11 +150,13 @@ def benchmark_bars(
 
 
 def indicator_configs() -> list[dict[str, Any]]:
+    """No indicator_config_id: a body that names none adopts whatever
+    configuration is active at save time, which is what the builder screens
+    send (decision D-B, S-25.2 G-1)."""
     return [
         {
             "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
             "column_name": BOLLINGER_COLUMN,
-            "parameter_choices": {},
         }
     ]
 
@@ -217,8 +224,8 @@ def ml_strategy_body(
 def run_body(version_id: int, start: date, end: date, **extra: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
         "strategy_version_id": version_id,
-        "test_start": start.isoformat(),
-        "test_end": end.isoformat(),
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
         "starting_capital": STARTING_CAPITAL,
         "cost_model_key": "india_equity",
         "seed": SEED,

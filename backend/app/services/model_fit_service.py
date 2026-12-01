@@ -1,9 +1,11 @@
 """Turn a confirmed trial into the one artifact that will be backtested
 (S-6.24).
 
-The refit spans training plus validation, because the user has chosen the
-combination and the remaining question is the best model that combination can
-give. The cost is recorded rather than hidden: the validation period is
+The refit spans training plus validation by default, because the user has
+chosen the combination and the remaining question is the best model that
+combination can give. The gate can ask for training only instead, which keeps
+the validation period out of sample at the cost of the data in it (S-25.2
+G-5). The cost is recorded rather than hidden: the validation period is
 in-sample for this artifact, the trial's stored score describes the
 training-only fit the search measured, and `fitted_on` is what lets a run
 screen say so (D-16, RK-12).
@@ -20,7 +22,7 @@ from numpy.random import default_rng
 from app.config.logging_config import get_logger
 from app.constants.log_events import MODEL_FIT_CONFIRMED
 from app.constants.search import (
-    FITTED_ON_TRAINING_AND_VALIDATION,
+    FITTED_ON_TRAINING,
     SELECTION_MODE_MANUAL,
     SELECTION_MODE_RECOMMENDED,
     SELECTION_MODE_USER_OVERRIDE,
@@ -91,7 +93,7 @@ class ModelFitService:
         frames = self._training_data_builder.build(
             view,
             self._required(view.training_start, view, "training_start"),
-            self._required(view.validation_end, view, "validation_end"),
+            self._fit_end(view, request.fitted_on),
             fit_discretizer=True,
         )
         progress.report(FEATURES_BUILT_PROGRESS)
@@ -112,6 +114,7 @@ class ModelFitService:
             trial_id=trial_id,
             search_run_id=request.search_run_id,
             training_seconds=training_seconds,
+            fitted_on=request.fitted_on,
         )
         progress.report(COMPLETE_PROGRESS)
         logger.bind(
@@ -120,6 +123,15 @@ class ModelFitService:
             selection_mode=selection_mode,
         ).info(MODEL_FIT_CONFIRMED)
         return record
+
+    def _fit_end(self, view: StrategyVersionView, fitted_on: str) -> date:
+        """Training only stops at the training end; training and validation
+        runs on to the validation end. The gate offers both, because refitting
+        on validation buys data at the cost of making the trial's score
+        in-sample for the artifact (D-16)."""
+        if fitted_on == FITTED_ON_TRAINING:
+            return self._required(view.training_end, view, "training_end")
+        return self._required(view.validation_end, view, "validation_end")
 
     # --- validation --------------------------------------------------------
 
@@ -216,6 +228,7 @@ class ModelFitService:
         trial_id: int | None,
         search_run_id: int | None,
         training_seconds: Decimal,
+        fitted_on: str,
     ) -> TrainedModelRecord:
         serializer = self._serializer_registry.get(definition.key)
         artifact = TrainedArtifact(
@@ -239,7 +252,7 @@ class ModelFitService:
                 feature_columns=frames.feature_columns,
                 trained_rows=frames.row_count,
                 selection_mode=selection_mode,
-                fitted_on=FITTED_ON_TRAINING_AND_VALIDATION,
+                fitted_on=fitted_on,
                 hyperparameters=dict(hyperparameters),
                 training_seconds=training_seconds,
                 buy_threshold=frames.buy_threshold,

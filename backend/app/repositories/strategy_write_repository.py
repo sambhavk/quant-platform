@@ -9,20 +9,25 @@ versions are immutable, and the API has no PATCH for them (S-7.5).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
+from app.models.api.strategy_aggregates import StrategyAggregates
 from app.models.api.strategy_summary import StrategySummary
 from app.models.api.strategy_version_summary import StrategyVersionSummary
 
 
 class StrategyWriteRepository(ABC):
     @abstractmethod
-    def create_with_first_version(
-        self, strategy: StrategySummary, version: StrategyVersionSummary
+    def create(
+        self, strategy: StrategySummary, version: StrategyVersionSummary | None = None
     ) -> StrategySummary:
-        """Inserts the strategy, its first version and the pointer from one to
-        the other in one transaction, so a strategy with no current version is
-        never visible. Raises StrategyNameTakenError when another unarchived
-        strategy already carries the name."""
+        """Inserts the strategy and, when one is given, its first version and
+        the pointer from one to the other, in one transaction.
+
+        A strategy may be created with no version at all: that is the draft
+        the Strategies table shows as `draft_only`, and the first save of a
+        version makes it v1 (decision D-A). Raises StrategyNameTakenError when
+        another unarchived strategy already carries the name."""
 
     @abstractmethod
     def add_version(
@@ -41,6 +46,12 @@ class StrategyWriteRepository(ABC):
         include_archived: bool = False,
     ) -> tuple[StrategySummary, ...]:
         """Newest first, without the versions."""
+
+    @abstractmethod
+    def list_aggregates(self, strategy_ids: Sequence[int]) -> dict[int, StrategyAggregates]:
+        """The counts and flags the Strategies table prints, keyed by strategy
+        id, read for a whole page in one query (S-25.2 G-3). A strategy id
+        with no row is absent from the result."""
 
     @abstractmethod
     def count_strategies(self, kind: str | None = None, include_archived: bool = False) -> int: ...

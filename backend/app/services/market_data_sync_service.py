@@ -4,6 +4,7 @@ row through the registry, so a second vendor changes nothing here."""
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 import pandas as pd
 
@@ -47,6 +48,8 @@ class MarketDataSyncService:
         row = self._symbol_repository.get(symbol_id)
         price_source = self._price_source_registry.get(row.vendor_key)
         fetched = price_source.fetch_bars(row.vendor_symbol, Timeframe.DAILY, start_date, end_date)
+        if fetched.empty:
+            return self._nothing_at_vendor(row.symbol, progress)
         calendar = self._calendar_service.get_trading_days(start_date, end_date)
         aligned, missing_trading_days = self._align_to_calendar(fetched, calendar)
         self._reject_late_listing(row, aligned)
@@ -59,6 +62,23 @@ class MarketDataSyncService:
             first_date=aligned.index[0].date() if not aligned.empty else None,
             last_date=aligned.index[-1].date() if not aligned.empty else None,
             missing_trading_days=missing_trading_days,
+        )
+
+    @staticmethod
+    def _nothing_at_vendor(symbol: str, progress: ProgressReporter) -> SymbolSyncResult:
+        """A window the vendor has no bars for - a symbol listed after it, or
+        delisted before it. Reindexing an empty frame onto the calendar would
+        fill every column from nothing and write a session's worth of nulls,
+        so the fetch stops here and the job says so in its result."""
+        progress.report(FULL_PROGRESS)
+        return SymbolSyncResult(
+            symbol=symbol,
+            bars_inserted=0,
+            bars_updated=0,
+            first_date=None,
+            last_date=None,
+            missing_trading_days=0,
+            is_vendor_empty=True,
         )
 
     def sync_universe(
@@ -114,8 +134,8 @@ class _SilentProgress:
     """A universe sync reports once per symbol, so the per-symbol call must not
     report 1.0 for the whole job."""
 
-    def report(self, fraction: float) -> None:
-        del fraction
+    def report(self, fraction: float, detail: dict[str, Any] | None = None) -> None:
+        del fraction, detail
 
     def raise_if_cancelled(self) -> None:
         return

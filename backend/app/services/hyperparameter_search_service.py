@@ -44,11 +44,15 @@ from app.repositories.strategy_read_repository import StrategyReadRepository
 from app.services.indicator_spec_assembler import assemble_indicator_specs
 from app.services.learner_construction import construct_learner
 from app.services.progress_reporter import ProgressReporter
+from app.services.search_progress_counters import SearchProgressCounters
 from app.services.training_data_builder import TrainingDataBuilder
 from app.services.trial_statistics import summarize_repeats
 from app.services.validation_scorer import ScoringPlan, ValidationScorer
 
 logger = get_logger(__name__)
+
+# The last trial's index, counting from the number of trials run.
+FIRST_TRIAL_OFFSET = 1
 
 
 class HyperparameterSearchService:
@@ -73,12 +77,20 @@ class HyperparameterSearchService:
         self._starting_capital = starting_capital
 
     def run(
-        self, strategy_version_id: int, progress: ProgressReporter, seed: int
+        self,
+        strategy_version_id: int,
+        progress: ProgressReporter,
+        seed: int,
+        search_key: str | None = None,
     ) -> SearchRunRecord:
+        """`search_key` names which of the family's methods to run, and None
+        means its own. The opt-out is a registered member that enumerates one
+        candidate, so nothing here branches on whether a search is happening
+        (S-25.2 G-5)."""
         view = self._strategy_read_repository.get_version_view(strategy_version_id)
         config = self._require_searchable(view)
         definition = self._learner_registry.get(config.learner_key)
-        search = self._search_registry.get(config.learner_key).bind_resolved_hyperparameters(
+        search = self._method(config.learner_key, search_key).bind_resolved_hyperparameters(
             self._resolved_hyperparameters(view, config.learner_key)
         )
 
@@ -116,6 +128,11 @@ class HyperparameterSearchService:
                 trials=marked,
             )
         )
+
+    def _method(self, learner_key: str, search_key: str | None) -> HyperparameterSearch:
+        if search_key is None:
+            return self._search_registry.get(learner_key)
+        return self._search_registry.get_by_search_key(learner_key, search_key)
 
     # --- preparation -------------------------------------------------------
 
@@ -180,12 +197,23 @@ class HyperparameterSearchService:
         seed: int,
     ) -> tuple[tuple[TrialResult, ...], bool]:
         candidates = list(search.enumerate_candidates())
+        counters = SearchProgressCounters(
+            trials_total=len(candidates), repeat_count=search.repeat_count
+        )
         trials: list[TrialResult] = []
         abandoned_early = False
         for trial_index, hyperparameters in enumerate(candidates):
             progress.raise_if_cancelled()
             values, fit_seconds = self._evaluate_one(
-                search, definition, training_frames, plan, hyperparameters, trial_index, seed
+                search,
+                definition,
+                training_frames,
+                plan,
+                hyperparameters,
+                trial_index,
+                seed,
+                progress,
+                counters,
             )
             mean, standard_error = summarize_repeats(values)
             trials.append(
@@ -202,11 +230,21 @@ class HyperparameterSearchService:
                 objective_mean=mean,
                 fit_seconds=round(fit_seconds, 3),
             ).info(SEARCH_CANDIDATE_COMPLETED)
-            progress.report((trial_index + 1) / len(candidates))
             if search.should_abandon(tuple(trials)):
                 abandoned_early = True
+                self._report_abandoned(progress, counters, len(trials))
                 break
         return tuple(trials), abandoned_early
+
+    @staticmethod
+    def _report_abandoned(
+        progress: ProgressReporter, counters: SearchProgressCounters, trials_run: int
+    ) -> None:
+        """One last report with the totals the search really ran. The fraction
+        is 1.0, which also takes it past the reporter's throttle - otherwise
+        the final counters might never be written at all."""
+        final = counters.abandoned_at(trials_run)
+        progress.report(*final.after_fit(trials_run - FIRST_TRIAL_OFFSET, final.repeat_count - 1))
 
     def _evaluate_one(
         self,
@@ -217,6 +255,8 @@ class HyperparameterSearchService:
         hyperparameters: dict[str, int | float],
         trial_index: int,
         seed: int,
+        progress: ProgressReporter,
+        counters: SearchProgressCounters,
     ) -> tuple[tuple[float | None, ...], float]:
         """A candidate whose every repeat raises is recorded with no score and
         excluded from ranking rather than failing the whole search: one
@@ -228,6 +268,10 @@ class HyperparameterSearchService:
             values.append(
                 self._fit_and_score(definition, training_frames, plan, hyperparameters, generator)
             )
+            # Reported per fit, not per trial: a grid of fifteen candidates
+            # fitted five times each would otherwise move the bar once every
+            # five fits and never show the "fit 53 / 75" the screen prints.
+            progress.report(*counters.after_fit(trial_index, repeat_index))
         return tuple(values), time.monotonic() - started_at
 
     def _fit_and_score(

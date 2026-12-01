@@ -17,6 +17,7 @@ from app.exceptions.non_trading_day_error import NonTradingDayError
 from app.exceptions.overlapping_window_error import OverlappingWindowError
 from app.exceptions.period_too_short_error import PeriodTooShortError
 from app.models.api.period_set import PeriodSet
+from app.services.null_bar_coverage import NullBarCoverage
 from app.services.trading_calendar_service import TradingCalendarService
 from app.services.window_validator import WindowValidator
 from tests.support.fake_bar_repository import FakeBarRepository
@@ -57,7 +58,7 @@ def validator() -> WindowValidator:
         )
     )
     calendar_service = TradingCalendarService(repository, FakePriceSourceRepository({}), exchange)
-    return WindowValidator(calendar_service, PURGE_TRADING_DAYS)
+    return WindowValidator(calendar_service, PURGE_TRADING_DAYS, NullBarCoverage())
 
 
 def _periods(

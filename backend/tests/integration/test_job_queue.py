@@ -50,26 +50,38 @@ class SucceedingHandler(JobHandler):
     def payload_model(self) -> type[BaseModel]:
         return EmptyPayload
 
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         del payload
         progress.report(0.5)
         return {"run_ids": RUN_IDS}
 
 
 class RaisingHandler(SucceedingHandler):
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         del payload, progress
         raise DegenerateLabelError(details={"missing_labels": [-1]})
 
 
 class ExplodingHandler(SucceedingHandler):
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         del payload, progress
         raise ZeroDivisionError("a bug, not a domain error")
 
 
 class CancellingHandler(SucceedingHandler):
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         del payload
         progress.raise_if_cancelled()
         return {"run_ids": RUN_IDS}
@@ -79,7 +91,10 @@ class SlowHandler(SucceedingHandler):
     def __init__(self, seconds: float) -> None:
         self._seconds = seconds
 
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         del payload, progress
         time.sleep(self._seconds)
         return {"run_ids": RUN_IDS}
@@ -324,8 +339,10 @@ def test_cancellation_mid_run_is_seen_at_the_next_checkpoint(
     enqueued = job_repository.enqueue(JOB_TYPE_BACKTEST, {}, None)
 
     class CheckpointingHandler(SucceedingHandler):
-        def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
-            del payload
+        def execute(
+            self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+        ) -> dict[str, Any]:
+            del payload, job_id
             job_repository.request_cancel(enqueued.id)
             progress.raise_if_cancelled()
             raise AssertionError("the checkpoint must have raised")

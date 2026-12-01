@@ -25,7 +25,10 @@ class BacktestJobHandler(JobHandler):
     def payload_model(self) -> type[BaseModel]:
         return BacktestRequest
 
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         result = self._orchestrator.run(BacktestRequest.model_validate(payload), progress)
         return {
             "run_group_id": str(result.run_group_id),

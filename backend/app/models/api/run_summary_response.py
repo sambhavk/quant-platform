@@ -27,6 +27,11 @@ class RunSummaryResponse(BaseModel):
     total_cost: Decimal
     cost_model_key: str
     seed: int
+    strategy_id: int | None = None
+    strategy_name: str | None = None
+    strategy_kind: str | None = None
+    version_number: int | None = None
+    symbol: str | None = None
     trained_model_id: int | None = None
     job_id: int | None = None
     created_at: datetime | None = None
@@ -51,6 +56,11 @@ class RunSummaryResponse(BaseModel):
             "total_cost": row.total_cost,
             "cost_model_key": row.cost_model_key,
             "seed": row.seed,
+            "strategy_id": row.strategy_id,
+            "strategy_name": row.strategy_name,
+            "strategy_kind": row.strategy_kind,
+            "version_number": row.version_number,
+            "symbol": row.symbol,
             "trained_model_id": row.trained_model_id,
             "job_id": row.job_id,
             "created_at": row.created_at,

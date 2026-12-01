@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from app.constants.jobs import JOB_TYPE_HYPERPARAMETER_SEARCH
 from app.constants.search import DEFAULT_SEARCH_OBJECTIVE
-from app.models.api.job_payloads import HyperparameterSearchPayload
+from app.models.api.hyperparameter_search_payload import HyperparameterSearchPayload
 from app.repositories.strategy_read_repository import StrategyReadRepository
 from app.services.hyperparameter_search_service import HyperparameterSearchService
 from app.services.job_handler import JobHandler
@@ -39,7 +39,10 @@ class HyperparameterSearchJobHandler(JobHandler):
     def payload_model(self) -> type[BaseModel]:
         return HyperparameterSearchPayload
 
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]:
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        del job_id
         request = HyperparameterSearchPayload.model_validate(payload)
         service = self._search_service_factory(request.objective_key or DEFAULT_SEARCH_OBJECTIVE)
         seed = (
@@ -47,7 +50,7 @@ class HyperparameterSearchJobHandler(JobHandler):
             if request.seed is not None
             else self._version_seed(request.strategy_version_id)
         )
-        record = service.run(request.strategy_version_id, progress, seed)
+        record = service.run(request.strategy_version_id, progress, seed, request.search_key)
         return {
             "search_run_id": record.id,
             "learner_key": record.learner_key,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -27,7 +27,10 @@ class JobRecord:
     heartbeat_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
+    # The counters the job type reported alongside its fraction, or None when
+    # it reported none. Replaces an `extra` field that nothing ever wrote,
+    # because nothing persisted it (S-25.2 G-5).
+    progress_detail: dict[str, Any] | None = None
 
     @property
     def is_terminal(self) -> bool:

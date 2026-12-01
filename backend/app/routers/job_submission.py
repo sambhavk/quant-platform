@@ -9,10 +9,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.constants.jobs import PAYLOAD_DUMP_MODE
 from app.models.api.job_accepted_response import JobAcceptedResponse
 from app.repositories.job_repository import JobRepository
-
-PAYLOAD_DUMP_MODE = "json"
 
 
 def accepted(

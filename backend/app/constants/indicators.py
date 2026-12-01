@@ -7,6 +7,25 @@ from __future__ import annotations
 from typing import Final
 
 MINIMUM_WARMUP_BARS: Final = 30
+
+# Which axis a layer is drawn against on a ticker plot (S-25.2 G-1). A
+# price-valued layer rides the price axis; anything whose natural range is not
+# a price rides the shared oscillator axis, so RSI at 70 and %B at 1.0 can be
+# read against one price line. Stored per indicator configuration, because the
+# indicator detail screen makes it editable; a definition supplies the seed.
+PLOT_AXIS_PRICE: Final = "price"
+PLOT_AXIS_OSCILLATOR: Final = "oscillator"
+PLOT_AXES: Final[tuple[str, ...]] = (PLOT_AXIS_PRICE, PLOT_AXIS_OSCILLATOR)
+
+FIRST_INDICATOR_CONFIG_VERSION: Final = 1
+
+# The three states the indicator detail screen's Versions tab prints. Derived,
+# never stored: exactly one configuration per indicator carries is_active, a
+# configuration a strategy version is pinned to is in use, and the rest are
+# retired. Only a retired one can be deleted.
+INDICATOR_CONFIG_STATE_ACTIVE: Final = "active"
+INDICATOR_CONFIG_STATE_IN_USE: Final = "in_use"
+INDICATOR_CONFIG_STATE_RETIRED: Final = "retired"
 MAX_INDICATOR_WINDOW: Final = 250
 SPAN_WARMUP_MULTIPLIER: Final = 2
 

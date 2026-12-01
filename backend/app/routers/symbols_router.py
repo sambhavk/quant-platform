@@ -6,23 +6,23 @@ symbol, so no venue rule is written here (R-18, S-6.0).
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from app.config.settings import Settings
 from app.constants.endpoints import (
-    HTTP_STATUS_CREATED,
     HTTP_STATUS_NO_CONTENT,
     SYMBOL_BY_ID,
     SYMBOL_COVERAGE,
+    SYMBOL_RESOLVE,
     SYMBOLS,
 )
 from app.models.api.bar_coverage_response import BarCoverageResponse
 from app.models.api.page import Page
-from app.models.api.symbol_create_request import SymbolCreateRequest
-from app.models.api.symbol_record import SymbolRecord
+from app.models.api.symbol_resolve_request import SymbolResolveRequest
 from app.models.api.symbol_response import SymbolResponse
+from app.models.api.symbol_summary_response import SymbolSummaryResponse
 from app.repositories.bar_repository import BarRepository
 from app.repositories.symbol_repository import SymbolRepository
 from app.routers.pagination import (
@@ -33,66 +33,54 @@ from app.routers.pagination import (
     paginate,
 )
 from app.routers.providers import (
-    RegistryContainer,
     get_bar_repository,
     get_calendar_service,
-    get_registries,
-    get_settings_dependency,
+    get_symbol_list_service,
     get_symbol_repository,
+    get_symbol_resolution_service,
 )
+from app.services.symbol_list_service import SymbolListService
+from app.services.symbol_resolution_service import SymbolResolutionService
 from app.services.trading_calendar_service import TradingCalendarService
 
 router = APIRouter(tags=["symbols"])
 
 InjectedSymbols = Annotated[SymbolRepository, Depends(get_symbol_repository)]
-InjectedRegistries = Annotated[RegistryContainer, Depends(get_registries)]
-InjectedSettings = Annotated[Settings, Depends(get_settings_dependency)]
+InjectedResolution = Annotated[SymbolResolutionService, Depends(get_symbol_resolution_service)]
+InjectedListing = Annotated[SymbolListService, Depends(get_symbol_list_service)]
 InjectedBars = Annotated[BarRepository, Depends(get_bar_repository)]
 InjectedCalendar = Annotated[TradingCalendarService, Depends(get_calendar_service)]
 ActiveQuery = Annotated[bool | None, Query()]
 SearchQuery = Annotated[str | None, Query(min_length=1)]
 
 
-@router.get(SYMBOLS, response_model=Page[SymbolResponse])
+@router.get(SYMBOLS, response_model=Page[SymbolSummaryResponse])
 def list_symbols(
-    symbols: InjectedSymbols,
+    listing: InjectedListing,
     limit: LimitQuery = DEFAULT_LIMIT,
     offset: OffsetQuery = DEFAULT_OFFSET,
     is_active: ActiveQuery = None,
     search: SearchQuery = None,
-) -> Page[SymbolResponse]:
-    records = symbols.list_symbols(limit, offset, is_active, search)
+) -> Page[SymbolSummaryResponse]:
+    """Every column the Tickers table prints, in a fixed number of reads: the
+    stored span, how many strategies reference the ticker and when it was last
+    worked with used to be one request per row (S-25.2 G-3)."""
     return paginate(
-        [SymbolResponse.from_record(record) for record in records],
-        symbols.count_symbols(is_active, search),
+        list(listing.list_rows(limit, offset, is_active, search)),
+        listing.count_rows(is_active, search),
         limit,
         offset,
     )
 
 
-@router.post(SYMBOLS, response_model=SymbolResponse, status_code=HTTP_STATUS_CREATED)
-def create_symbol(
-    request: SymbolCreateRequest,
-    symbols: InjectedSymbols,
-    registries: InjectedRegistries,
-    settings: InjectedSettings,
-) -> SymbolResponse:
-    exchange = registries.exchanges.get(request.exchange_key or settings.default_exchange_key)
-    vendor_key = request.vendor_key or settings.default_vendor_key
-    symbol = exchange.normalize_symbol(request.symbol)
-    exchange.validate_symbol(symbol)
-    created = symbols.create(
-        SymbolRecord(
-            symbol=symbol,
-            vendor_symbol=request.vendor_symbol or exchange.to_vendor_symbol(symbol, vendor_key),
-            exchange_key=exchange.key,
-            vendor_key=vendor_key,
-            instrument_kind=request.instrument_kind,
-            name=request.name,
-            listed_on=request.listed_on,
-        )
-    )
-    return SymbolResponse.from_record(created)
+@router.post(SYMBOL_RESOLVE, response_model=SymbolResponse)
+def resolve_symbol(request: SymbolResolveRequest, resolution: InjectedResolution) -> SymbolResponse:
+    """Idempotent on purpose, which is why it answers 200 and not 201: the
+    screens call it on every first use of a ticker, and a ticker already in the
+    universe is returned as it stands. POST /api/symbols is retired - the
+    locked UI has no add form, and one state with two creators is two ways to
+    get it wrong (S-25.2 G-2)."""
+    return SymbolResponse.from_record(resolution.resolve(request, date.today()))
 
 
 @router.delete(SYMBOL_BY_ID, status_code=HTTP_STATUS_NO_CONTENT)

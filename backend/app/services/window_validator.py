@@ -13,6 +13,11 @@ PURGE_TRADING_DAYS trading days after training_end" means the later period
 starts on the Nth session after that end, which leaves N-1 sessions clear
 between them (AC-per-1, AC-per-2).
 
+Every check reads the stored calendar, so each entry point first asks the
+calendar to cover the span it is about to judge. Without that, a window in a
+year nobody has opened yet fails as "not a trading day" when the truth is only
+that the sessions were never fetched.
+
 Note for whoever sets PURGE_TRADING_DAYS: a forward-return label spanning
 forward_days bars and entered after execution_delay_days needs
 forward_days + execution_delay_days clear sessions to be fully purged. With
@@ -33,6 +38,7 @@ from app.exceptions.non_trading_day_error import NonTradingDayError
 from app.exceptions.overlapping_window_error import OverlappingWindowError
 from app.exceptions.period_too_short_error import PeriodTooShortError
 from app.models.api.period_set import PeriodSet
+from app.services.bar_coverage import BarCoverage
 from app.services.trading_calendar_service import TradingCalendarService
 
 BOUNDARY_TRAINING_TO_VALIDATION = f"{PERIOD_TRAINING}->{PERIOD_VALIDATION}"
@@ -41,9 +47,22 @@ EARLIER_BOUND = 1
 
 
 class WindowValidator:
-    def __init__(self, calendar_service: TradingCalendarService, purge_trading_days: int) -> None:
+    def __init__(
+        self,
+        calendar_service: TradingCalendarService,
+        purge_trading_days: int,
+        bar_coverage: BarCoverage,
+    ) -> None:
         self._calendar_service = calendar_service
         self._purge_trading_days = purge_trading_days
+        self._bar_coverage = bar_coverage
+
+    @property
+    def purge_trading_days(self) -> int:
+        """Read by the period preview, which has to place each period's start
+        the same number of sessions after the previous end that this validator
+        will demand of it (S-25.2 G-4)."""
+        return self._purge_trading_days
 
     def validate_version_periods(self, periods: PeriodSet, exchange_key: str) -> None:
         """Checked in order, so the first failure reported is the most
@@ -56,6 +75,7 @@ class WindowValidator:
         for exactly that case.
         """
         stored = (PERIOD_TRAINING, PERIOD_VALIDATION)
+        self._ensure_calendar(periods, stored)
         for period in stored:
             self._assert_ordered(periods, period, exchange_key)
         for period in stored:
@@ -74,6 +94,7 @@ class WindowValidator:
         """A manual strategy has no stored periods, so only the test window is
         checked; an ML version is additionally purged and non-overlapping
         against both stored periods."""
+        self._ensure_calendar(periods, ORDERED_PERIODS)
         self._assert_ordered(periods, PERIOD_TEST, exchange_key)
         self._assert_bounds_are_sessions(periods, PERIOD_TEST, exchange_key)
         self._assert_long_enough(periods, PERIOD_TEST, exchange_key)
@@ -91,6 +112,8 @@ class WindowValidator:
         """A manual strategy has no stored periods, so its window is checked
         on its own: ordered, both bounds real sessions, and long enough to
         measure. There is nothing to purge against."""
+        if start_date < end_date:
+            self._bar_coverage.ensure_calendar_covers(start_date, end_date)
         if end_date <= start_date:
             raise InvertedPeriodError(
                 details={
@@ -120,6 +143,19 @@ class WindowValidator:
                     "exchange_key": exchange_key,
                 }
             )
+
+    def _ensure_calendar(self, periods: PeriodSet, period_names: tuple[str, ...]) -> None:
+        """Grow the calendar over every period present, from the earliest
+        start to the latest end, before any of them is judged. An inverted or
+        absent window is left to the checks that report it."""
+        bounds = [found for name in period_names if (found := periods.bounds(name)) is not None]
+        starts = [start for start, _ in bounds]
+        ends = [end for _, end in bounds]
+        if not starts:
+            return
+        earliest, latest = min(starts), max(ends)
+        if earliest < latest:
+            self._bar_coverage.ensure_calendar_covers(earliest, latest)
 
     def sessions_after(self, earlier: date, later: date) -> int:
         """How many sessions later than `earlier` the date `later` is, counted

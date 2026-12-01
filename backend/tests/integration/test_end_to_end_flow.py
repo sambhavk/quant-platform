@@ -36,7 +36,8 @@ from app.constants.strategies import (
 )
 from app.dependencies import Dependencies, build_dependencies
 from app.models.api.backtest_request import BacktestRequest
-from app.models.api.job_payloads import HyperparameterSearchPayload, ModelFitPayload
+from app.models.api.hyperparameter_search_payload import HyperparameterSearchPayload
+from app.models.api.model_fit_payload import ModelFitPayload
 from app.models.api.parameter_choice import ParameterChoice
 from app.models.api.strategy_summary import StrategySummary
 from app.models.api.strategy_version_summary import StrategyVersionSummary
@@ -45,6 +46,10 @@ from tests.support.recording_progress import RecordingProgress
 from tests.support.session_seeding import seed_sessions
 
 pytestmark = pytest.mark.integration
+
+# This case calls the handler directly rather than through the queue, so no
+# job row exists for it to key a follow-up on.
+UNUSED_JOB_ID = 0
 
 SESSION_COUNT = 500
 TRAINING_START_INDEX = 60
@@ -96,24 +101,27 @@ def _resolved_parameters() -> dict[str, Any]:
     }
 
 
-def _indicator_configs() -> list[dict[str, Any]]:
+def _indicator_configs(config_ids: dict[str, int]) -> list[dict[str, Any]]:
+    """A config built by hand pins explicit ids: the version insert writes
+    the pin rows from them, so a document without them is not a stored
+    document (S-25.2 G-1)."""
     return [
         {
             "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
             "column_name": BOLLINGER_COLUMN,
-            "parameter_choices": {},
+            "indicator_config_id": config_ids[INDICATOR_KEY_BOLLINGER_PERCENT_B],
         },
         {
             "indicator_key": INDICATOR_KEY_MOMENTUM,
             "column_name": MOMENTUM_COLUMN,
-            "parameter_choices": {},
+            "indicator_config_id": config_ids[INDICATOR_KEY_MOMENTUM],
         },
     ]
 
 
-def _manual_config() -> dict[str, Any]:
+def _manual_config(config_ids: dict[str, int]) -> dict[str, Any]:
     return {
-        "indicators": _indicator_configs(),
+        "indicators": _indicator_configs(config_ids),
         "long_entry": {
             "node_type": "condition",
             "column": BOLLINGER_COLUMN,
@@ -130,9 +138,9 @@ def _manual_config() -> dict[str, Any]:
     }
 
 
-def _ml_config() -> dict[str, Any]:
+def _ml_config(config_ids: dict[str, int]) -> dict[str, Any]:
     return {
-        "indicators": _indicator_configs(),
+        "indicators": _indicator_configs(config_ids),
         "learner_key": LEARNER_KEY_DECISION_TREE,
         "label": {
             "label_builder_key": LABEL_BUILDER_KEY_FORWARD_RETURN_QUANTILE,
@@ -179,12 +187,17 @@ def benchmark_bars(
 
 
 def _save_manual_strategy(
-    dependencies: Dependencies, symbol_id: int, name: str = "e2e-manual"
+    dependencies: Dependencies,
+    symbol_id: int,
+    config_ids: dict[str, int],
+    name: str = "e2e-manual",
 ) -> int:
-    saved = dependencies.strategy_repository.create_with_first_version(
+    saved = dependencies.strategy_repository.create(
         StrategySummary(name=name, kind=STRATEGY_KIND_MANUAL, symbol_id=symbol_id),
         StrategyVersionSummary(
-            config=_manual_config(), resolved_parameters=_resolved_parameters(), seed=SEED
+            config=_manual_config(config_ids),
+            resolved_parameters=_resolved_parameters(),
+            seed=SEED,
         ),
     )
     assert saved.current_version_id is not None
@@ -192,12 +205,16 @@ def _save_manual_strategy(
 
 
 def _save_ml_strategy(
-    dependencies: Dependencies, symbol_id: int, sessions: list[date], name: str = "e2e-ml"
+    dependencies: Dependencies,
+    symbol_id: int,
+    sessions: list[date],
+    config_ids: dict[str, int],
+    name: str = "e2e-ml",
 ) -> int:
-    saved = dependencies.strategy_repository.create_with_first_version(
+    saved = dependencies.strategy_repository.create(
         StrategySummary(name=name, kind=STRATEGY_KIND_ML, symbol_id=symbol_id),
         StrategyVersionSummary(
-            config=_ml_config(),
+            config=_ml_config(config_ids),
             resolved_parameters=_resolved_parameters(),
             seed=SEED,
             training_start=sessions[TRAINING_START_INDEX],
@@ -230,15 +247,16 @@ def test_a_manual_strategy_runs_through_the_worker_and_stores_one_run(
     seeded_symbol: int,
     sessions: list[date],
     benchmark_bars: int,
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
     """AC-manual-2: a saved manual strategy, a backtest job, and a run row with
     both metric blocks populated. A manual strategy has no stored periods, so
     exactly one row - the test period - is written."""
-    version_id = _save_manual_strategy(dependencies, seeded_symbol)
+    version_id = _save_manual_strategy(dependencies, seeded_symbol, active_indicator_config_ids)
     request = BacktestRequest(
         strategy_version_id=version_id,
-        test_start=sessions[TEST_START_INDEX],
-        test_end=sessions[TEST_END_INDEX],
+        start_date=sessions[TEST_START_INDEX],
+        end_date=sessions[TEST_END_INDEX],
         starting_capital=STARTING_CAPITAL,
         cost_model_key=COST_MODEL_KEY_INDIA_EQUITY,
         position_sizer_parameters={"capital_fraction": ParameterChoice(value=CAPITAL_FRACTION)},
@@ -279,12 +297,15 @@ def test_an_ml_version_searches_fits_and_backtests_all_three_periods(
     seeded_symbol: int,
     sessions: list[date],
     benchmark_bars: int,
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
     """AC-ml-2, AC-per-4 and the two-job confirmation gate of D-15 in one
     flow: a search that writes trials and no artifact, a confirmed fit that
     writes exactly one artifact, and a backtest that writes one row per
     period with the three period names."""
-    version_id = _save_ml_strategy(dependencies, seeded_symbol, sessions)
+    version_id = _save_ml_strategy(
+        dependencies, seeded_symbol, sessions, active_indicator_config_ids
+    )
 
     search = dependencies.search_service_factory("sharpe_ratio").run(
         version_id, RecordingProgress(), SEED
@@ -320,8 +341,8 @@ def test_an_ml_version_searches_fits_and_backtests_all_three_periods(
         JOB_TYPE_BACKTEST,
         BacktestRequest(
             strategy_version_id=version_id,
-            test_start=sessions[TEST_START_INDEX],
-            test_end=sessions[TEST_END_INDEX],
+            start_date=sessions[TEST_START_INDEX],
+            end_date=sessions[TEST_END_INDEX],
             starting_capital=STARTING_CAPITAL,
             cost_model_key=COST_MODEL_KEY_INDIA_EQUITY,
             position_sizer_parameters={"capital_fraction": ParameterChoice(value=CAPITAL_FRACTION)},
@@ -350,15 +371,21 @@ def test_an_ml_version_searches_fits_and_backtests_all_three_periods(
 
 
 def test_a_search_on_a_version_with_no_validation_period_is_refused(
-    dependencies: Dependencies, seeded_symbol: int, sessions: list[date]
+    dependencies: Dependencies,
+    seeded_symbol: int,
+    sessions: list[date],
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
-    version_id = _save_manual_strategy(dependencies, seeded_symbol, name="e2e-no-periods")
+    version_id = _save_manual_strategy(
+        dependencies, seeded_symbol, active_indicator_config_ids, name="e2e-no-periods"
+    )
     handler = dependencies.registries.job_handlers.get("hyperparameter_search")
 
     with pytest.raises(Exception, match="ERR_TRAINING_NOT_APPLICABLE"):
         handler.execute(
             HyperparameterSearchPayload(strategy_version_id=version_id).model_dump(mode="json"),
             RecordingProgress(),
+            UNUSED_JOB_ID,
         )
 
 
@@ -368,15 +395,18 @@ def test_backtesting_an_untrained_ml_version_is_refused_before_any_row_is_writte
     seeded_symbol: int,
     sessions: list[date],
     benchmark_bars: int,
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
     """AC-ml-3."""
-    version_id = _save_ml_strategy(dependencies, seeded_symbol, sessions, name="e2e-untrained")
+    version_id = _save_ml_strategy(
+        dependencies, seeded_symbol, sessions, active_indicator_config_ids, name="e2e-untrained"
+    )
     job = dependencies.job_repository.enqueue(
         JOB_TYPE_BACKTEST,
         BacktestRequest(
             strategy_version_id=version_id,
-            test_start=sessions[TEST_START_INDEX],
-            test_end=sessions[TEST_END_INDEX],
+            start_date=sessions[TEST_START_INDEX],
+            end_date=sessions[TEST_END_INDEX],
             starting_capital=STARTING_CAPITAL,
             cost_model_key=COST_MODEL_KEY_INDIA_EQUITY,
             position_sizer_parameters={"capital_fraction": ParameterChoice(value=CAPITAL_FRACTION)},
@@ -400,16 +430,19 @@ def test_a_test_window_overlapping_the_training_period_is_refused(
     seeded_symbol: int,
     sessions: list[date],
     benchmark_bars: int,
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
     """AC-leak-3 through the job path: the window is checked before any
     compute, so no row is written and the error names the overlap."""
-    version_id = _save_ml_strategy(dependencies, seeded_symbol, sessions, name="e2e-overlap")
+    version_id = _save_ml_strategy(
+        dependencies, seeded_symbol, sessions, active_indicator_config_ids, name="e2e-overlap"
+    )
     job = dependencies.job_repository.enqueue(
         JOB_TYPE_BACKTEST,
         BacktestRequest(
             strategy_version_id=version_id,
-            test_start=sessions[TRAINING_START_INDEX + 10],
-            test_end=sessions[TEST_END_INDEX],
+            start_date=sessions[TRAINING_START_INDEX + 10],
+            end_date=sessions[TEST_END_INDEX],
             starting_capital=STARTING_CAPITAL,
             cost_model_key=COST_MODEL_KEY_INDIA_EQUITY,
             position_sizer_parameters={"capital_fraction": ParameterChoice(value=CAPITAL_FRACTION)},

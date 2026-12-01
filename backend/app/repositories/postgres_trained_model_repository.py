@@ -17,9 +17,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.exceptions.trained_model_missing_error import TrainedModelMissingError
+from app.models.api.artifact_inventory_row import ArtifactInventoryRow
 from app.models.api.artifact_location import ArtifactLocation
 from app.models.api.stored_artifact import StoredArtifact
 from app.models.api.trained_model_record import TrainedModelRecord
+from app.models.orm.strategy import Strategy
+from app.models.orm.strategy_version import StrategyVersion
 from app.models.orm.trained_model import TrainedModel
 from app.repositories.trained_model_repository import TrainedModelRepository
 
@@ -59,6 +62,40 @@ class PostgresTrainedModelRepository(TrainedModelRepository):
         with self._session_factory() as session:
             row = session.execute(statement).one_or_none()
         return None if row is None else self._to_record(row)
+
+    def list_inventory(self) -> tuple[ArtifactInventoryRow, ...]:
+        statement = (
+            select(
+                TrainedModel.id,
+                TrainedModel.strategy_version_id,
+                Strategy.name,
+                StrategyVersion.version_number,
+                TrainedModel.learner_key,
+                TrainedModel.artifact_path,
+                TrainedModel.artifact_sha256,
+                TrainedModel.created_at,
+                TrainedModel.superseded_at,
+            )
+            .join(StrategyVersion, StrategyVersion.id == TrainedModel.strategy_version_id)
+            .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
+            .order_by(TrainedModel.id.desc())
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            ArtifactInventoryRow(
+                trained_model_id=row[0],
+                strategy_version_id=row[1],
+                strategy_name=row[2],
+                version_number=row[3],
+                learner_key=row[4],
+                relative_path=row[5],
+                artifact_sha256=row[6],
+                saved_at=row[7],
+                superseded_at=row[8],
+            )
+            for row in rows
+        )
 
     def list_stored_artifacts(self) -> tuple[StoredArtifact, ...]:
         statement = select(

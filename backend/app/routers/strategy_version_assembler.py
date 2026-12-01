@@ -11,6 +11,16 @@ Nothing here names a strategy kind, an indicator, a learner or a label
 builder: each is read from the parsed config and resolved through its own
 registry, which is what lets a third kind arrive with no change to this file
 (R-18).
+
+Indicator parameters are not resolved from the body since S-25.2 G-1: the
+config names a stored indicator configuration, and the configuration's values
+are copied onto the version. The copy is the point - a version stays
+reproducible after the registry moves on - and the id recorded beside it is
+what tells the UI which registry version the version is pinned to.
+
+An entry that names no configuration adopts the active one (decision D-B), so
+the config document this returns always carries a concrete id even when the
+body did not.
 """
 
 from __future__ import annotations
@@ -19,16 +29,21 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Final
 
+from app.constants.strategies import CONFIG_FIELD_INDICATOR_CONFIG_ID, CONFIG_FIELD_INDICATORS
 from app.exceptions.short_not_allowed_error import ShortNotAllowedError
 from app.exceptions.validation_period_required_error import ValidationPeriodRequiredError
+from app.models.api.indicator_config_record import IndicatorConfigRecord
 from app.models.api.parameter_choice import ParameterChoice
 from app.models.api.parameter_choice_set import ParameterChoiceSet
 from app.models.api.period_set import PeriodSet
+from app.models.api.resolved_parameter import PROVENANCE_REGISTRY, ResolvedParameter
 from app.models.api.rule_node import BooleanNode, Condition, assert_within_limits
+from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.parameter_resolver import ParameterResolver
 from app.services.window_validator import WindowValidator
 
-INDICATORS_FIELD: Final = "indicators"
+INDICATORS_FIELD: Final = CONFIG_FIELD_INDICATORS
+INDICATOR_CONFIG_ID_FIELD: Final = CONFIG_FIELD_INDICATOR_CONFIG_ID
 LEARNER_KEY_FIELD: Final = "learner_key"
 LEARNER_CHOICES_FIELD: Final = "learner_parameter_choices"
 LABEL_FIELD: Final = "label"
@@ -75,14 +90,14 @@ class StrategyVersionAssembler:
         self,
         config_model: type[Any],
         requires_training: bool,
-        indicator_resolver: ParameterResolver,
+        indicator_registry: IndicatorRegistryService,
         learner_resolver: ParameterResolver,
         label_resolver: ParameterResolver,
         window_validator: WindowValidator,
     ) -> None:
         self._config_model = config_model
         self._requires_training = requires_training
-        self._indicator_resolver = indicator_resolver
+        self._indicator_registry = indicator_registry
         self._learner_resolver = learner_resolver
         self._label_resolver = label_resolver
         self._window_validator = window_validator
@@ -100,9 +115,10 @@ class StrategyVersionAssembler:
         effective_short = allow_short or bool(getattr(parsed, ALLOW_SHORT_FIELD, False))
         self._assert_short_is_permitted(parsed, effective_short)
         self._assert_periods(periods, exchange_key)
+        pinned = self._pinned_configurations(parsed)
         return VersionDraft(
-            config=parsed.model_dump(mode=CONFIG_DUMP_MODE),
-            resolved_parameters=self._resolve(parsed, choices),
+            config=self._with_pinned_ids(parsed.model_dump(mode=CONFIG_DUMP_MODE), pinned),
+            resolved_parameters=self._resolve(parsed, choices, pinned),
             allow_short=effective_short,
         )
 
@@ -147,16 +163,21 @@ class StrategyVersionAssembler:
 
     # --- resolution --------------------------------------------------------
 
-    def _resolve(self, parsed: Any, choices: ParameterChoiceSet) -> dict[str, Any]:
-        resolved: dict[str, Any] = {}
-        for indicator in getattr(parsed, INDICATORS_FIELD, ()):
-            owner_key = indicator.indicator_key
-            resolved[owner_key] = self._owner_entry(
-                self._indicator_resolver,
-                owner_key,
-                dict(indicator.parameter_choices),
-                choices.indicators.get(owner_key, {}),
-            )
+    def _resolve(
+        self,
+        parsed: Any,
+        choices: ParameterChoiceSet,
+        pinned: tuple[IndicatorConfigRecord, ...],
+    ) -> dict[str, Any]:
+        resolved: dict[str, Any] = {
+            record.indicator_key: {
+                name: ResolvedParameter(
+                    name=name, value=value, provenance=PROVENANCE_REGISTRY
+                ).model_dump()
+                for name, value in record.parameters.items()
+            }
+            for record in pinned
+        }
         learner_key = getattr(parsed, LEARNER_KEY_FIELD, None)
         if isinstance(learner_key, str):
             resolved[learner_key] = self._owner_entry(
@@ -175,6 +196,35 @@ class StrategyVersionAssembler:
                 choices.label,
             )
         return resolved
+
+    def _pinned_configurations(self, parsed: Any) -> tuple[IndicatorConfigRecord, ...]:
+        """One configuration per indicator entry, in the config's own order.
+        An entry naming no id adopts the active configuration; an id that
+        resolves to no row raises UnknownIndicatorConfigError naming it rather
+        than saving a version with a silently shorter feature set."""
+        return tuple(
+            self._indicator_registry.pinned_configuration(
+                indicator.indicator_key, indicator.indicator_config_id
+            )
+            for indicator in getattr(parsed, INDICATORS_FIELD, ())
+        )
+
+    @staticmethod
+    def _with_pinned_ids(
+        config: dict[str, Any], pinned: tuple[IndicatorConfigRecord, ...]
+    ) -> dict[str, Any]:
+        """The stored document records the id that was adopted, so what a
+        saved version used is never re-resolved later."""
+        indicators = config.get(INDICATORS_FIELD)
+        if not indicators:
+            return config
+        return {
+            **config,
+            INDICATORS_FIELD: [
+                {**entry, INDICATOR_CONFIG_ID_FIELD: record.id}
+                for entry, record in zip(indicators, pinned, strict=True)
+            ],
+        }
 
     @staticmethod
     def _owner_entry(

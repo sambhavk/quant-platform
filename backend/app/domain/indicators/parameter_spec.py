@@ -30,6 +30,7 @@ class ParameterSpec:
     label: str
     kind: ParameterKind
     default: ParameterValue
+    description: str = ""
     minimum: int | float | None = None
     maximum: int | float | None = None
     allowed_values: tuple[str, ...] | None = None

@@ -125,7 +125,7 @@ class JobWorker:
             timeout_seconds=self._job_timeout_seconds,
         )
         with _AlarmTimeout(self._job_timeout_seconds, job.id):
-            return handler.execute(job.payload, progress)
+            return handler.execute(job.payload, progress, job.id)
 
     def _start_heartbeat(self, job_id: int) -> threading.Event:
         done = threading.Event()

@@ -4,6 +4,7 @@ this (S-17)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 import pandas as pd
@@ -11,6 +12,7 @@ import pandas as pd
 from app.domain.market.timeframe import Timeframe
 from app.exceptions.missing_bar_data_error import MissingBarDataError
 from app.models.api.bar_coverage import BarCoverage
+from app.models.api.bar_storage_row import BarStorageRow
 from app.models.api.bar_upsert_result import BarUpsertResult
 from app.repositories.bar_repository import BarRepository
 
@@ -20,6 +22,9 @@ class FakeBarRepository(BarRepository):
         self._trading_days: list[date] = sorted(trading_days or [])
         self.frames: dict[str, pd.DataFrame] = {}
         self.upserts: list[tuple[int, pd.DataFrame]] = []
+        # Which sessions the fake holds bars for, independent of the
+        # calendar: a fetch plan's whole job is telling the two apart.
+        self.bar_dates: list[date] = []
 
     @property
     def timeframe(self) -> Timeframe:
@@ -48,6 +53,29 @@ class FakeBarRepository(BarRepository):
 
     def get_trading_days(self, start_date: date, end_date: date) -> list[date]:
         return [day for day in self._trading_days if start_date <= day <= end_date]
+
+    def count_bars(self, symbol: str, start_date: date, end_date: date) -> int:
+        del symbol
+        return len([day for day in self.bar_dates if start_date <= day <= end_date])
+
+    def list_bar_storage(self, limit: int, offset: int) -> tuple[BarStorageRow, ...]:
+        """Empty: the unit cases that use this fake are about service rules,
+        and storage accounting is a query the real repository answers."""
+        del limit, offset
+        return ()
+
+    def count_stored_symbols(self) -> int:
+        return 0
+
+    def delete_symbol_bars(self, symbol_id: int) -> int:
+        del symbol_id
+        return 0
+
+    def list_coverage(self, symbol_ids: Sequence[int]) -> dict[int, BarCoverage]:
+        """Every id gets the one calendar the fake holds: the unit cases that
+        use this are about a service rule, not about which symbol owns which
+        bars."""
+        return {symbol_id: self.get_symbol_coverage(symbol_id) for symbol_id in symbol_ids}
 
     def get_symbol_coverage(self, symbol_id: int) -> BarCoverage:
         del symbol_id

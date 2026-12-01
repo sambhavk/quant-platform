@@ -259,3 +259,34 @@ def test_universe_sync_reports_progress_once_per_symbol(
     sync_service.sync_universe([seeded_symbol], START, END, progress)
 
     assert progress.fractions == [1.0]
+
+
+def test_a_window_the_vendor_has_no_bars_for_writes_nothing_and_says_why(
+    migrated_engine: Engine,
+    bar_repository: PostgresDailyBarRepository,
+    exchange_adapter: NseExchangeAdapter,
+    session_factory: sessionmaker[Session],
+    seeded_symbol: int,
+) -> None:
+    """S-25.2 G-2: a symbol listed after the window asked for, or delisted
+    before it, is not a failure. Reindexing an empty frame onto the calendar
+    would fill every column from nothing and write a session's worth of nulls,
+    so the fetch stops and the result carries the reason the Jobs screen
+    labels "nothing to fetch"."""
+    calendar_service, _, _ = _build(bar_repository, exchange_adapter, session_factory, _frames())
+    calendar_service.sync_calendar(START, END)
+    _, sync_service, _ = _build(
+        bar_repository,
+        exchange_adapter,
+        session_factory,
+        _frames(load_price_frame(RELIANCE_60D).iloc[:0]),
+    )
+
+    result = sync_service.sync_symbol(seeded_symbol, START, END, RecordingProgress())
+
+    assert result.is_vendor_empty is True
+    assert result.bars_inserted == 0
+    assert result.bars_updated == 0
+    assert result.first_date is None
+    with migrated_engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM daily_bars")).scalar_one() == 0

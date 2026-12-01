@@ -31,6 +31,17 @@ class ModelArtifactRepository(ABC):
         references, which no single location can reveal."""
 
     @abstractmethod
+    def size_in_bytes(self, relative_path: str) -> int | None:
+        """How large the stored file is, or None when it is not there. The
+        Storage tab adds these up, and a missing file has no size rather than
+        a size of zero (S-25.2 G-6)."""
+
+    @abstractmethod
+    def delete(self, relative_path: str) -> None:
+        """Removes the file. Silent when it is already gone, because the only
+        caller deletes a file the walk just reported."""
+
+    @abstractmethod
     def digest_of(self, relative_path: str) -> str | None:
         """The digest of the stored bytes, or None when the store holds no
         such artifact. It answers rather than raises because the check asks

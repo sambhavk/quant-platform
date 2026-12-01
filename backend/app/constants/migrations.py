@@ -11,6 +11,6 @@ from __future__ import annotations
 
 from typing import Final
 
-ALEMBIC_HEAD_REVISION: Final = "0005_validation_period_and_search"
+ALEMBIC_HEAD_REVISION: Final = "0010_run_simulation_config"
 
 HEALTH_STATUS_OK: Final = "ok"

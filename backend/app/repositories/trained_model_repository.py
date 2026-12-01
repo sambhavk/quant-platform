@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from app.models.api.artifact_inventory_row import ArtifactInventoryRow
 from app.models.api.stored_artifact import StoredArtifact
 from app.models.api.trained_model_record import TrainedModelRecord
 
@@ -25,6 +26,12 @@ class TrainedModelRepository(ABC):
 
     @abstractmethod
     def list_for_version(self, strategy_version_id: int) -> tuple[TrainedModelRecord, ...]: ...
+
+    @abstractmethod
+    def list_inventory(self) -> tuple[ArtifactInventoryRow, ...]:
+        """Every artifact row with the strategy and version it belongs to, for
+        the Storage tab (S-25.2 G-6). Joined once rather than read per row,
+        and ordered newest first, which is the order the screen lists."""
 
     @abstractmethod
     def list_stored_artifacts(self) -> tuple[StoredArtifact, ...]:

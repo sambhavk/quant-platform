@@ -10,9 +10,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-Provenance = Literal["manual", "default"]
+Provenance = Literal["manual", "default", "registry"]
 PROVENANCE_MANUAL: Provenance = "manual"
 PROVENANCE_DEFAULT: Provenance = "default"
+# S-25.2 G-1: an indicator's value was copied from the stored indicator
+# configuration the version pinned, not chosen in the strategy body.
+PROVENANCE_REGISTRY: Provenance = "registry"
 
 
 class ResolvedParameter(BaseModel):

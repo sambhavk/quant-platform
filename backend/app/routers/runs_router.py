@@ -33,7 +33,15 @@ from app.constants.export import (
 )
 from app.constants.jobs import JOB_TYPE_BACKTEST
 from app.constants.market import ORDERED_PERIODS
-from app.constants.simulation import MAX_COMPARISON_RUNS
+from app.constants.simulation import (
+    COMPARISON_ALIGNMENTS,
+    COMPARISON_NORMALIZATIONS,
+    COMPARISON_QUERY_ALIGN,
+    COMPARISON_QUERY_NORMALIZE,
+    DEFAULT_COMPARISON_ALIGN,
+    DEFAULT_COMPARISON_NORMALIZE,
+    MAX_COMPARISON_RUNS,
+)
 from app.exceptions.domain_error import DomainError
 from app.exceptions.too_many_runs_error import TooManyRunsError
 from app.exceptions.trained_model_missing_error import TrainedModelMissingError
@@ -62,13 +70,17 @@ from app.routers.providers import (
     RegistryContainer,
     get_job_repository,
     get_registries,
+    get_run_comparison_builder,
     get_run_repository,
+    get_run_window_resolver,
     get_strategy_read_repository,
+    get_symbol_usage_recorder,
     get_trained_model_repository,
-    get_window_validator,
 )
 from app.routers.run_export import DATASET_BUILDERS
-from app.services.window_validator import WindowValidator
+from app.services.run_comparison_builder import RunComparisonBuilder
+from app.services.run_window_resolver import RunWindowResolver
+from app.services.symbol_usage_recorder import SymbolUsageRecorder
 
 router = APIRouter(tags=["runs"])
 
@@ -77,11 +89,16 @@ InjectedJobs = Annotated[JobRepository, Depends(get_job_repository)]
 InjectedStrategies = Annotated[StrategyReadRepository, Depends(get_strategy_read_repository)]
 InjectedTrainedModels = Annotated[TrainedModelRepository, Depends(get_trained_model_repository)]
 InjectedRegistries = Annotated[RegistryContainer, Depends(get_registries)]
-InjectedWindows = Annotated[WindowValidator, Depends(get_window_validator)]
+InjectedWindows = Annotated[RunWindowResolver, Depends(get_run_window_resolver)]
+InjectedUsage = Annotated[SymbolUsageRecorder, Depends(get_symbol_usage_recorder)]
+InjectedComparisons = Annotated[RunComparisonBuilder, Depends(get_run_comparison_builder)]
 StrategyQuery = Annotated[int | None, Query(ge=1)]
 PeriodQuery = Annotated[str | None, Query(min_length=1)]
 OrderByQuery = Annotated[str, Query(min_length=1)]
+ALLOWED_DETAIL = "allowed"
 RunIdsQuery = Annotated[list[int], Query(min_length=2)]
+AlignQuery = Annotated[str, Query(min_length=1)]
+NormalizeQuery = Annotated[str, Query(min_length=1)]
 DatasetQuery = Annotated[str, Query(min_length=1)]
 
 
@@ -92,18 +109,20 @@ def submit_run(
     registries: InjectedRegistries,
     trained_models: InjectedTrainedModels,
     windows: InjectedWindows,
+    usage: InjectedUsage,
     jobs: InjectedJobs,
 ) -> JobAcceptedResponse:
+    """The windows are resolved here and discarded: a request the worker would
+    refuse must be refused now, while there is still an HTTP response to put
+    the reason in (R-12)."""
     view = strategies.get_version_view(request.strategy_version_id)
+    windows.resolve(view, request)
     requires_training = registries.strategy_kinds.get(view.kind).requires_training
-    if requires_training and view.has_stored_periods:
-        windows.validate_test_window(
-            view.period_set(request.test_start, request.test_end), view.exchange_key
-        )
-    else:
-        windows.validate_standalone_window(request.test_start, request.test_end, view.exchange_key)
     if requires_training and trained_models.active_for_version(view.strategy_version_id) is None:
         raise TrainedModelMissingError(details={"strategy_version_id": view.strategy_version_id})
+    # Last, so a submission that was refused does not count as working with
+    # the ticker - which is the order the fetch plan records it in too.
+    usage.record_by_id(view.symbol_id)
     return accepted(jobs, JOB_TYPE_BACKTEST, request.to_backtest_request(), request.idempotency_key)
 
 
@@ -134,14 +153,32 @@ def list_runs(
 
 
 @router.get(RUN_COMPARE, response_model=RunComparisonResponse)
-def compare_runs(run_ids: RunIdsQuery, runs: InjectedRuns) -> RunComparisonResponse:
+def compare_runs(
+    run_ids: RunIdsQuery,
+    runs: InjectedRuns,
+    comparisons: InjectedComparisons,
+    align: AlignQuery = DEFAULT_COMPARISON_ALIGN,
+    normalize: NormalizeQuery = DEFAULT_COMPARISON_NORMALIZE,
+) -> RunComparisonResponse:
+    """Session ordinals and index 100 by default, which is what the Compare
+    screen draws: the runs cover different ranges and may be on different
+    tickers (S-25.2 G-8)."""
     if len(run_ids) > MAX_COMPARISON_RUNS:
         raise TooManyRunsError(
             details={"run_ids": len(run_ids), "max_comparison_runs": MAX_COMPARISON_RUNS}
         )
+    _assert_choice(align, COMPARISON_ALIGNMENTS, COMPARISON_QUERY_ALIGN)
+    _assert_choice(normalize, COMPARISON_NORMALIZATIONS, COMPARISON_QUERY_NORMALIZE)
     rows = runs.get_many(tuple(run_ids))
     curves = {row.id or 0: runs.get_equity_curve(row.id or 0) for row in rows}
-    return RunComparisonResponse.from_runs(rows, curves)
+    return comparisons.build(rows, curves, align, normalize)
+
+
+def _assert_choice(value: str, allowed: tuple[str, ...], field: str) -> None:
+    """One refusal for every closed set a query string can name, so a typo
+    answers with the field and the values rather than with a 500."""
+    if value not in allowed:
+        raise DomainError(ERR_VALIDATION, details={field: value, ALLOWED_DETAIL: list(allowed)})
 
 
 @router.get(RUN_BY_ID, response_model=RunDetailResponse)

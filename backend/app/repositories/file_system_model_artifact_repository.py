@@ -90,6 +90,21 @@ class FileSystemModelArtifactRepository(ModelArtifactRepository):
             sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
         )
 
+    def size_in_bytes(self, relative_path: str) -> int | None:
+        path = self._path_inside_store(relative_path)
+        if path is None or not path.is_file():
+            return None
+        return path.stat().st_size
+
+    def delete(self, relative_path: str) -> None:
+        """Proved to be inside the store before anything is removed, like
+        every other path this repository touches (S-14). A path that resolves
+        outside is treated as not there rather than followed."""
+        path = self._path_inside_store(relative_path)
+        if path is None or not path.is_file():
+            return
+        path.unlink()
+
     def digest_of(self, relative_path: str) -> str | None:
         path = self._path_inside_store(relative_path)
         if path is None or not path.is_file():

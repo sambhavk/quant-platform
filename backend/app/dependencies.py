@@ -66,15 +66,20 @@ from app.repositories.bar_repository_registry import BarRepositoryRegistry
 from app.repositories.file_system_model_artifact_repository import (
     FileSystemModelArtifactRepository,
 )
+from app.repositories.indicator_config_repository import IndicatorConfigRepository
 from app.repositories.job_repository import JobRepository
 from app.repositories.model_artifact_repository import ModelArtifactRepository
 from app.repositories.platform_metrics_repository import PlatformMetricsRepository
 from app.repositories.postgres_backtest_run_repository import PostgresBacktestRunRepository
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
+from app.repositories.postgres_indicator_config_repository import (
+    PostgresIndicatorConfigRepository,
+)
 from app.repositories.postgres_job_repository import PostgresJobRepository
 from app.repositories.postgres_platform_metrics_repository import (
     PostgresPlatformMetricsRepository,
 )
+from app.repositories.postgres_plugin_key_repository import PostgresPluginKeyRepository
 from app.repositories.postgres_schema_version_repository import (
     PostgresSchemaVersionRepository,
 )
@@ -88,17 +93,36 @@ from app.repositories.search_run_repository import SearchRunRepository
 from app.repositories.symbol_repository import SymbolRepository
 from app.repositories.trained_model_repository import TrainedModelRepository
 from app.repositories.yfinance_price_source_repository import YFinancePriceSourceRepository
+from app.services.artifact_reconciliation_checker import ArtifactReconciliationChecker
+from app.services.artifact_store_service import ArtifactStoreService
 from app.services.backtest_orchestrator import BacktestOrchestrator
+from app.services.bar_coverage import BarCoverage
+from app.services.bar_coverage_service import BarCoverageService
+from app.services.bar_fetch_planner import BarFetchPlanner
+from app.services.bar_storage_service import BarStorageService
 from app.services.builtin_job_handlers import register_builtin_job_handlers
 from app.services.hyperparameter_search_service import HyperparameterSearchService
+from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.indicator_service import IndicatorService
 from app.services.job_handler_registry import JobHandlerRegistry
 from app.services.job_handlers.hyperparameter_search_job_handler import SearchServiceFactory
+from app.services.job_subject_namer import JobSubjectNamer
 from app.services.market_data_sync_service import MarketDataSyncService
 from app.services.model_fit_service import ModelFitService
+from app.services.null_bar_coverage import NullBarCoverage
+from app.services.parameter_resolver import ParameterResolver
 from app.services.period_runner import PeriodRunner
 from app.services.period_runner_factory import PeriodRunnerFactory
+from app.services.period_set_planner import PeriodSetPlanner
+from app.services.registry_consistency_checker import RegistryConsistencyChecker
+from app.services.run_comparison_builder import RunComparisonBuilder
+from app.services.run_window_resolver import RunWindowResolver
+from app.services.simulation_config_freezer import SimulationConfigFreezer
 from app.services.strategy_factory import StrategyFactory
+from app.services.strategy_list_service import StrategyListService
+from app.services.symbol_list_service import SymbolListService
+from app.services.symbol_resolution_service import SymbolResolutionService
+from app.services.symbol_usage_recorder import SymbolUsageRecorder
 from app.services.trading_calendar_service import TradingCalendarService
 from app.services.trained_strategy_loader import TrainedStrategyLoader
 from app.services.training_data_builder import TrainingDataBuilder
@@ -146,9 +170,24 @@ class Dependencies:
     artifact_repository: ModelArtifactRepository
     platform_metrics_repository: PlatformMetricsRepository
     schema_version_repository: SchemaVersionRepository
+    indicator_config_repository: IndicatorConfigRepository
     calendar_service: TradingCalendarService
     indicator_service: IndicatorService
+    indicator_registry_service: IndicatorRegistryService
+    bar_coverage: BarCoverage
+    bar_fetch_planner: BarFetchPlanner
+    symbol_resolution_service: SymbolResolutionService
     window_validator: WindowValidator
+    run_window_resolver: RunWindowResolver
+    period_set_planner: PeriodSetPlanner
+    symbol_list_service: SymbolListService
+    symbol_usage_recorder: SymbolUsageRecorder
+    strategy_list_service: StrategyListService
+    run_comparison_builder: RunComparisonBuilder
+    job_subject_namer: JobSubjectNamer
+    artifact_store_service: ArtifactStoreService
+    bar_storage_service: BarStorageService
+    registry_consistency_checker: RegistryConsistencyChecker
     strategy_factory: StrategyFactory
     training_data_builder: TrainingDataBuilder
     period_runner_factory: PeriodRunnerFactory
@@ -239,13 +278,43 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
     price_source = registries.price_sources.get(settings.default_vendor_key)
 
     calendar_service = TradingCalendarService(bar_repository, price_source, exchange)
+    symbol_repository = PostgresSymbolRepository(session_factory)
+    # Built before anything that reads bars, because every reader asks it to
+    # fetch what the stored history is missing first (S-6.3, R-12 traded away).
+    market_data_sync_service = MarketDataSyncService(
+        bar_repository=bar_repository,
+        price_source_registry=registries.price_sources,
+        calendar_service=calendar_service,
+        exchange=exchange,
+        max_listing_lag_rows=MAX_LISTING_LAG_ROWS,
+        symbol_repository=symbol_repository,
+    )
+    # The one place the auto-fetch policy is decided. Every reader depends on
+    # the BarCoverage seam, so "off" is an object that fetches nothing rather
+    # than a flag each of them has to remember to check.
+    bar_coverage: BarCoverage = (
+        BarCoverageService(
+            bar_repository=bar_repository,
+            symbol_repository=symbol_repository,
+            calendar_service=calendar_service,
+            market_data_sync_service=market_data_sync_service,
+            exchange=exchange,
+        )
+        if settings.auto_fetch_missing_bars
+        else NullBarCoverage()
+    )
     indicator_service = IndicatorService(
         bar_repository,
         registries.indicators,
         calendar_service,
         settings.warmup_safety_multiplier,
+        bar_coverage,
     )
-    window_validator = WindowValidator(calendar_service, settings.purge_trading_days)
+    window_validator = WindowValidator(calendar_service, settings.purge_trading_days, bar_coverage)
+    run_window_resolver = RunWindowResolver(window_validator, registries.strategy_kinds)
+    period_set_planner = PeriodSetPlanner(
+        calendar_service, window_validator, settings.default_exchange_key
+    )
     strategy_factory = StrategyFactory(
         registries.strategy_kinds, RuleEvaluator(registries.operators)
     )
@@ -257,16 +326,22 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         bar_repository=bar_repository,
         learner_registry=registries.learners,
     )
+    # One cost model factory and one execution delay for the whole graph: the
+    # simulation and the run row that records it must not be able to differ
+    # (S-25.2 G-7).
+    cost_model_factory = CostModelFactory(registries.cost_models, registries.impact_models)
+    execution_delay_sessions = EXECUTION_DELAY_DAYS
     period_runner_factory = PeriodRunnerFactory(
         indicator_service=indicator_service,
         bar_repository=bar_repository,
-        cost_model_factory=CostModelFactory(registries.cost_models, registries.impact_models),
+        cost_model_factory=cost_model_factory,
         position_sizer_registry=registries.position_sizers,
         benchmark_policy_registry=registries.benchmark_policies,
         metric_registry=registries.metrics,
         benchmark_capital_fraction=BENCHMARK_CAPITAL_FRACTION,
         risk_free_rate=RISK_FREE_RATE,
-        execution_delay_days=EXECUTION_DELAY_DAYS,
+        execution_delay_days=execution_delay_sessions,
+        bar_coverage=bar_coverage,
     )
     strategy_repository = PostgresStrategyRepository(session_factory)
     run_repository = PostgresBacktestRunRepository(session_factory)
@@ -274,18 +349,33 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
     search_run_repository = PostgresSearchRunRepository(session_factory)
     artifact_repository = FileSystemModelArtifactRepository(settings.model_artifact_dir)
     job_repository = PostgresJobRepository(session_factory)
-    symbol_repository = PostgresSymbolRepository(session_factory)
     platform_metrics_repository = PostgresPlatformMetricsRepository(session_factory)
     schema_version_repository = PostgresSchemaVersionRepository(session_factory)
-
-    market_data_sync_service = MarketDataSyncService(
-        bar_repository=bar_repository,
-        price_source_registry=registries.price_sources,
-        calendar_service=calendar_service,
-        exchange=exchange,
-        max_listing_lag_rows=MAX_LISTING_LAG_ROWS,
-        symbol_repository=symbol_repository,
+    indicator_config_repository = PostgresIndicatorConfigRepository(session_factory)
+    indicator_registry_service = IndicatorRegistryService(
+        registries.indicators,
+        indicator_config_repository,
+        ParameterResolver(lambda key: registries.indicators.get(key).parameters),
     )
+
+    symbol_usage_recorder = SymbolUsageRecorder(symbol_repository)
+    bar_fetch_planner = BarFetchPlanner(
+        bar_repositories=registries.bar_repositories,
+        calendar_service=calendar_service,
+        indicator_service=indicator_service,
+        indicator_configs=indicator_config_repository,
+        strategy_read_repository=strategy_repository,
+        strategy_kind_registry=registries.strategy_kinds,
+        symbol_usage_recorder=symbol_usage_recorder,
+    )
+    symbol_resolution_service = SymbolResolutionService(
+        symbol_repository=symbol_repository,
+        exchanges=registries.exchanges,
+        price_sources=registries.price_sources,
+        default_exchange_key=settings.default_exchange_key,
+        default_vendor_key=settings.default_vendor_key,
+    )
+
     orchestrator = BacktestOrchestrator(
         strategy_read_repository=strategy_repository,
         run_repository=run_repository,
@@ -298,7 +388,12 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
             serializer_registry=registries.learner_serializers,
         ),
         period_runner_factory=period_runner_factory,
-        window_validator=window_validator,
+        run_window_resolver=run_window_resolver,
+        simulation_config_freezer=SimulationConfigFreezer(
+            cost_model_factory=cost_model_factory,
+            position_sizer_registry=registries.position_sizers,
+            execution_delay_sessions=execution_delay_sessions,
+        ),
         exchange_registry=registries.exchanges,
     )
     model_fit_service = ModelFitService(
@@ -330,6 +425,10 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         model_fit_service=model_fit_service,
         orchestrator=orchestrator,
         strategy_read_repository=strategy_repository,
+        job_repository=job_repository,
+        default_starting_capital=settings.default_starting_capital,
+        default_cost_model_key=settings.default_cost_model_key,
+        default_capital_fraction=settings.default_capital_fraction,
     )
 
     return Dependencies(
@@ -347,9 +446,40 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
         artifact_repository=artifact_repository,
         platform_metrics_repository=platform_metrics_repository,
         schema_version_repository=schema_version_repository,
+        indicator_config_repository=indicator_config_repository,
         calendar_service=calendar_service,
         indicator_service=indicator_service,
+        indicator_registry_service=indicator_registry_service,
+        bar_coverage=bar_coverage,
+        bar_fetch_planner=bar_fetch_planner,
+        symbol_resolution_service=symbol_resolution_service,
         window_validator=window_validator,
+        run_window_resolver=run_window_resolver,
+        period_set_planner=period_set_planner,
+        symbol_list_service=SymbolListService(symbol_repository, bar_repository),
+        run_comparison_builder=RunComparisonBuilder(),
+        job_subject_namer=JobSubjectNamer(strategy_repository, symbol_repository),
+        artifact_store_service=ArtifactStoreService(
+            checker=ArtifactReconciliationChecker(trained_model_repository, artifact_repository),
+            trained_model_repository=trained_model_repository,
+            artifact_repository=artifact_repository,
+            job_repository=job_repository,
+        ),
+        bar_storage_service=BarStorageService(
+            bar_repository=bar_repository,
+            symbol_repository=symbol_repository,
+            default_exchange_key=settings.default_exchange_key,
+        ),
+        registry_consistency_checker=RegistryConsistencyChecker(
+            PostgresPluginKeyRepository(session_factory), registries
+        ),
+        strategy_list_service=StrategyListService(
+            strategy_repository=strategy_repository,
+            job_repository=job_repository,
+            indicator_registry_service=indicator_registry_service,
+            strategy_kind_registry=registries.strategy_kinds,
+        ),
+        symbol_usage_recorder=symbol_usage_recorder,
         strategy_factory=strategy_factory,
         training_data_builder=training_data_builder,
         period_runner_factory=period_runner_factory,
@@ -382,8 +512,8 @@ def _search_service_factory(
     def build(objective_key: str) -> HyperparameterSearchService:
         scoring_request = BacktestRequest(
             strategy_version_id=0,
-            test_start=EPOCH_PLACEHOLDER_START,
-            test_end=EPOCH_PLACEHOLDER_END,
+            start_date=EPOCH_PLACEHOLDER_START,
+            end_date=EPOCH_PLACEHOLDER_END,
             starting_capital=settings.default_starting_capital,
             cost_model_key=settings.default_cost_model_key,
             seed=0,

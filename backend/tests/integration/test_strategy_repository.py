@@ -89,10 +89,10 @@ def version_of(seed: int = SEED) -> StrategyVersionSummary:
     )
 
 
-def test_create_with_first_version_points_current_version_at_it(
+def test_create_points_current_version_at_the_first_version(
     repository: PostgresStrategyRepository, strategy_symbol: int
 ) -> None:
-    created = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    created = repository.create(strategy_of(strategy_symbol), version_of())
 
     assert created.id is not None
     assert len(created.versions) == 1
@@ -104,7 +104,7 @@ def test_create_with_first_version_points_current_version_at_it(
 def test_add_version_assigns_the_next_number_and_moves_the_pointer(
     repository: PostgresStrategyRepository, strategy_symbol: int
 ) -> None:
-    created = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    created = repository.create(strategy_of(strategy_symbol), version_of())
     assert created.id is not None
 
     added = repository.add_version(created.id, version_of(seed=SEED + 1))
@@ -124,7 +124,7 @@ def test_get_version_view_returns_the_joined_symbol_and_exchange(
     strategy_symbol: int,
     exchange_adapter: NseExchangeAdapter,
 ) -> None:
-    created = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    created = repository.create(strategy_of(strategy_symbol), version_of())
     version_id = created.versions[0].id
     assert version_id is not None
 
@@ -162,7 +162,7 @@ def test_add_version_raises_for_an_unknown_strategy(
 def test_archiving_twice_is_refused(
     repository: PostgresStrategyRepository, strategy_symbol: int
 ) -> None:
-    created = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    created = repository.create(strategy_of(strategy_symbol), version_of())
     assert created.id is not None
 
     archived = repository.archive(created.id)
@@ -175,10 +175,10 @@ def test_archiving_twice_is_refused(
 def test_a_duplicate_active_name_is_refused(
     repository: PostgresStrategyRepository, strategy_symbol: int
 ) -> None:
-    repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    repository.create(strategy_of(strategy_symbol), version_of())
 
     with pytest.raises(StrategyNameTakenError):
-        repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+        repository.create(strategy_of(strategy_symbol), version_of())
 
 
 def test_the_name_of_an_archived_strategy_can_be_used_again(
@@ -186,11 +186,11 @@ def test_the_name_of_an_archived_strategy_can_be_used_again(
 ) -> None:
     """The unique index is partial on archived_at IS NULL, so archiving frees
     the name."""
-    created = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    created = repository.create(strategy_of(strategy_symbol), version_of())
     assert created.id is not None
     repository.archive(created.id)
 
-    recreated = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
+    recreated = repository.create(strategy_of(strategy_symbol), version_of())
 
     assert recreated.id != created.id
     assert recreated.name == STRATEGY_NAME
@@ -199,10 +199,8 @@ def test_the_name_of_an_archived_strategy_can_be_used_again(
 def test_list_strategies_pages_and_hides_archived_rows(
     repository: PostgresStrategyRepository, strategy_symbol: int
 ) -> None:
-    first = repository.create_with_first_version(strategy_of(strategy_symbol), version_of())
-    repository.create_with_first_version(
-        strategy_of(strategy_symbol, OTHER_STRATEGY_NAME), version_of()
-    )
+    first = repository.create(strategy_of(strategy_symbol), version_of())
+    repository.create(strategy_of(strategy_symbol, OTHER_STRATEGY_NAME), version_of())
     assert first.id is not None
 
     page = repository.list_strategies(limit=PAGE_LIMIT, offset=PAGE_OFFSET)
@@ -216,3 +214,32 @@ def test_list_strategies_pages_and_hides_archived_rows(
 
     assert [summary.name for summary in active] == [OTHER_STRATEGY_NAME]
     assert len(archived_included) == EXPECTED_STRATEGY_COUNT
+
+
+def test_a_strategy_can_be_created_with_no_version_at_all(
+    session_factory: sessionmaker[Session], strategy_symbol: int
+) -> None:
+    """Decision D-A: the draft row exists, its current version pointer is null
+    and the aggregates say zero."""
+    repository = PostgresStrategyRepository(session_factory)
+
+    created = repository.create(strategy_of(strategy_symbol))
+
+    assert created.current_version_id is None
+    assert created.versions == ()
+    aggregates = repository.list_aggregates([created.id or 0])[created.id or 0]
+    assert aggregates.version_count == 0
+    assert aggregates.latest_version_id is None
+    assert aggregates.pinned_indicator_config_ids == ()
+
+
+def test_the_first_saved_version_of_a_draft_is_version_one(
+    session_factory: sessionmaker[Session], strategy_symbol: int
+) -> None:
+    repository = PostgresStrategyRepository(session_factory)
+    created = repository.create(strategy_of(strategy_symbol))
+
+    saved = repository.add_version(created.id or 0, version_of())
+
+    assert saved.version_number == 1
+    assert repository.get_with_versions(created.id or 0).current_version_id == saved.id

@@ -20,6 +20,7 @@ from app.domain.simulation.portfolio_simulator import PortfolioSimulator
 from app.exceptions.missing_bar_data_error import MissingBarDataError
 from app.models.api.simulation_result import SimulationResult
 from app.repositories.bar_repository import BarRepository
+from app.services.bar_coverage import BarCoverage
 
 FIRST_BAR = 0
 LAST_BAR = -1
@@ -31,10 +32,12 @@ class BenchmarkService:
         bar_repository: BarRepository,
         policy: BenchmarkPolicy,
         exchange: ExchangeAdapter,
+        bar_coverage: BarCoverage,
     ) -> None:
         self._bar_repository = bar_repository
         self._policy = policy
         self._exchange = exchange
+        self._bar_coverage = bar_coverage
 
     def build_benchmark_trades(
         self, trading_dates: list[date], starting_capital: Decimal
@@ -60,6 +63,10 @@ class BenchmarkService:
         symbol = self._exchange.benchmark_symbol
         if not trading_dates:
             raise MissingBarDataError(details={"symbol": symbol, "trading_days": 0})
+        # The benchmark is an ordinary symbol, and the run that needs it may be
+        # the first thing to ask for this span, so its history is grown the same
+        # way a strategy's is rather than failing the run.
+        self._bar_coverage.ensure_covered(symbol, trading_dates[FIRST_BAR], trading_dates[LAST_BAR])
         closes = self._bar_repository.get_close_series(
             symbol, trading_dates[FIRST_BAR], trading_dates[LAST_BAR]
         )

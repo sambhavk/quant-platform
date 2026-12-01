@@ -12,17 +12,22 @@ from sqlalchemy import Engine, text
 
 from app.constants.errors import (
     ERR_INSUFFICIENT_PURGE,
-    ERR_PARAMETER_OUT_OF_RANGE,
     ERR_RULE_TOO_DEEP,
     ERR_SHORT_NOT_ALLOWED,
     ERR_STRATEGY_NAME_TAKEN,
     ERR_STRATEGY_NOT_FOUND,
-    ERR_UNKNOWN_PARAMETER,
-    ERR_VALIDATION,
     ERR_VALIDATION_PERIOD_REQUIRED,
 )
 from app.constants.indicators import INDICATOR_KEY_BOLLINGER_PERCENT_B
-from app.constants.strategies import OPERATOR_KEY_CROSSES_ABOVE, STRATEGY_KIND_ML
+from app.constants.strategies import (
+    INDICATOR_PIN_STATE_CURRENT,
+    OPERATOR_KEY_CROSSES_ABOVE,
+    RUNNABILITY_DRAFT_ONLY,
+    RUNNABILITY_NEEDS_MODEL,
+    RUNNABILITY_READY,
+    STRATEGY_KIND_MANUAL,
+    STRATEGY_KIND_ML,
+)
 from tests.api.conftest import (
     BOLLINGER_COLUMN,
     SEED,
@@ -55,11 +60,6 @@ def _version_count(engine: Engine) -> int:
         return int(connection.execute(text("SELECT count(*) FROM strategy_versions")).scalar_one())
 
 
-def _with_indicator_choices(body: dict[str, Any], choices: dict[str, Any]) -> dict[str, Any]:
-    body["parameter_choices"] = {"indicators": {INDICATOR_KEY_BOLLINGER_PERCENT_B: choices}}
-    return body
-
-
 def _nested_rule(levels: int) -> dict[str, Any]:
     node: dict[str, Any] = {
         "node_type": "condition",
@@ -84,81 +84,6 @@ async def test_a_manual_strategy_is_created_with_its_first_version(
     assert body["current_version_id"] == body["current_version"]["id"]
     assert body["symbol"] == "RELIANCE"
     assert body["exchange_key"] == "NSE"
-
-
-async def test_an_omitted_choice_is_resolved_from_its_catalog_default(
-    client: httpx.AsyncClient, seeded_symbol: int
-) -> None:
-    """AC-tune-6."""
-    body = _with_indicator_choices(
-        manual_strategy_body(seeded_symbol, "defaults"),
-        {"window": {"mode": "manual", "value": MANUAL_WINDOW}},
-    )
-
-    response = await client.post(STRATEGIES, json=body)
-
-    assert response.status_code == 201
-    resolved = response.json()["current_version"]["resolved_parameters"]
-    owner = resolved[INDICATOR_KEY_BOLLINGER_PERCENT_B]
-    assert owner["num_std"] == {"name": "num_std", "value": 2.0, "provenance": "default"}
-    assert owner["window"] == {"name": "window", "value": MANUAL_WINDOW, "provenance": "manual"}
-    assert len(owner) == DECLARED_BOLLINGER_PARAMETERS
-
-
-async def test_a_value_above_its_declared_maximum_is_refused_before_any_row(
-    client: httpx.AsyncClient, seeded_symbol: int, migrated_engine: Engine
-) -> None:
-    """AC-tune-5."""
-    body = _with_indicator_choices(
-        manual_strategy_body(seeded_symbol, "out-of-range"),
-        {"window": {"mode": "manual", "value": OUT_OF_RANGE_WINDOW}},
-    )
-
-    response = await client.post(STRATEGIES, json=body)
-
-    assert response.status_code == 422
-    payload = response.json()
-    assert payload["error_code"] == ERR_PARAMETER_OUT_OF_RANGE
-    assert payload["details"] == {
-        "name": "window",
-        "maximum": MAXIMUM_WINDOW,
-        "value": OUT_OF_RANGE_WINDOW,
-    }
-    assert _strategy_count(migrated_engine) == 0
-
-
-async def test_an_undeclared_parameter_and_an_auto_mode_are_both_refused(
-    client: httpx.AsyncClient, seeded_symbol: int, migrated_engine: Engine
-) -> None:
-    """AC-tune-7. The field path carries the owner mapping as well, because
-    `parameter_choices` groups its owners by kind (S-8.5)."""
-    undeclared = await client.post(
-        STRATEGIES,
-        json=_with_indicator_choices(
-            manual_strategy_body(seeded_symbol, "undeclared"),
-            {"lookback": {"mode": "manual", "value": 5}},
-        ),
-    )
-    automatic = await client.post(
-        STRATEGIES,
-        json=_with_indicator_choices(
-            manual_strategy_body(seeded_symbol, "automatic"),
-            {"window": {"mode": "auto", "value": 20}},
-        ),
-    )
-
-    assert undeclared.status_code == 422
-    assert undeclared.json()["error_code"] == ERR_UNKNOWN_PARAMETER
-    assert undeclared.json()["details"]["name"] == "lookback"
-    assert automatic.status_code == 422
-    assert automatic.json()["error_code"] == ERR_VALIDATION
-    paths = [field["loc"] for field in automatic.json()["details"]["fields"]]
-    assert any(
-        path[-4:] == ["parameter_choices", INDICATOR_KEY_BOLLINGER_PERCENT_B, "window", "mode"]
-        or path[-3:] == [INDICATOR_KEY_BOLLINGER_PERCENT_B, "window", "mode"]
-        for path in paths
-    )
-    assert _strategy_count(migrated_engine) == 0
 
 
 async def test_a_rule_tree_deeper_than_the_maximum_is_refused(
@@ -283,7 +208,6 @@ async def test_an_ml_version_with_no_validation_period_is_refused(
                 {
                     "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
                     "column_name": BOLLINGER_COLUMN,
-                    "parameter_choices": {},
                 }
             ],
             "learner_key": "decision_tree",
@@ -342,3 +266,97 @@ async def test_the_version_list_pages(client: httpx.AsyncClient, seeded_symbol: 
     assert body["total"] == 2
     assert len(body["items"]) == 1
     assert body["items"][0]["version_number"] == 2
+
+
+async def test_a_strategy_created_without_a_config_is_a_draft(
+    client: httpx.AsyncClient, seeded_symbol: int
+) -> None:
+    """Decision D-A: the strategy row exists with no version, which is what
+    the Strategies table shows as `draft_only`."""
+    created = await client.post(
+        STRATEGIES,
+        json={
+            "name": "no-version-yet",
+            "kind": STRATEGY_KIND_MANUAL,
+            "symbol_id": seeded_symbol,
+        },
+    )
+
+    assert created.status_code == 201
+    assert created.json()["current_version"] is None
+    listed = await client.get(STRATEGIES)
+    row = next(item for item in listed.json()["items"] if item["name"] == "no-version-yet")
+    assert row["version_count"] == 0
+    assert row["runnability"] == RUNNABILITY_DRAFT_ONLY
+    assert row["latest_version_number"] is None
+    assert row["indicator_pin_state"] is None
+
+
+async def test_the_list_reports_a_manual_strategy_as_ready(
+    client: httpx.AsyncClient, seeded_symbol: int
+) -> None:
+    """S-25.2 G-3: a manual strategy needs no model, so a saved version is all
+    it takes, and its pinned indicator configurations are the active ones."""
+    created = await client.post(STRATEGIES, json=manual_strategy_body(seeded_symbol, "ready-now"))
+    assert created.status_code == 201
+
+    listed = await client.get(STRATEGIES)
+
+    row = next(item for item in listed.json()["items"] if item["name"] == "ready-now")
+    assert row["version_count"] == 1
+    assert row["latest_version_number"] == 1
+    assert row["runnability"] == RUNNABILITY_READY
+    assert row["indicator_pin_state"] == INDICATOR_PIN_STATE_CURRENT
+    assert row["run_count"] == 0
+    assert row["best_sharpe"] is None
+    assert row["changed_at"] is not None
+    assert row["learner_key"] is None
+
+
+async def test_the_list_reports_an_untrained_ml_strategy_as_needing_a_model(
+    client: httpx.AsyncClient, seeded_symbol: int, sessions: list[date]
+) -> None:
+    created = await client.post(
+        STRATEGIES, json=ml_strategy_body(seeded_symbol, "untrained-ml", sessions)
+    )
+    assert created.status_code == 201
+
+    listed = await client.get(STRATEGIES, params={"kind": STRATEGY_KIND_ML})
+
+    row = next(item for item in listed.json()["items"] if item["name"] == "untrained-ml")
+    assert row["runnability"] == RUNNABILITY_NEEDS_MODEL
+    assert row["learner_key"] is not None
+
+
+async def test_a_draft_body_carrying_version_fields_is_refused(
+    client: httpx.AsyncClient, seeded_symbol: int
+) -> None:
+    """A seed with no config would be accepted and then dropped, and the
+    caller would believe it had saved a version."""
+    response = await client.post(
+        STRATEGIES,
+        json={
+            "name": "seed-without-config",
+            "kind": STRATEGY_KIND_MANUAL,
+            "symbol_id": seeded_symbol,
+            "seed": SEED,
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "ERR_VALIDATION"
+
+
+async def test_a_draft_of_an_unknown_kind_is_refused(
+    client: httpx.AsyncClient, seeded_symbol: int
+) -> None:
+    """With no config there is nothing for the assembler to validate the kind
+    through, so the kind is asked of the registry directly: without that the
+    table CHECK answers with a 500."""
+    response = await client.post(
+        STRATEGIES,
+        json={"name": "bogus-kind", "kind": "bogus", "symbol_id": seeded_symbol},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "ERR_UNKNOWN_STRATEGY_KIND"

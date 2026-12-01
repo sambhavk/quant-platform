@@ -9,12 +9,18 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.constants.endpoints import MAXIMUM_PAGE_LIMIT
-from app.constants.errors import ERR_PARAMETER_OUT_OF_RANGE, ERR_VALIDATION
+from app.constants.endpoints import API_PREFIX, INDICATORS, MAXIMUM_PAGE_LIMIT
+from app.constants.errors import (
+    ERR_DUPLICATE_PREVIEW_LAYER,
+    ERR_UNKNOWN_INDICATOR_CONFIG,
+    ERR_VALIDATION,
+)
 from app.constants.indicators import INDICATOR_KEY_BOLLINGER_PERCENT_B
 from app.domain.metrics.metric_calculator import MetricCalculator
 from app.domain.metrics.metric_context import MetricContext
-from tests.api.conftest import BOLLINGER_COLUMN
+
+UNKNOWN_CONFIG_ID = 9_999_999
+SECOND_WINDOW = 26
 
 pytestmark = pytest.mark.integration
 
@@ -155,34 +161,30 @@ async def test_a_limit_above_the_maximum_is_refused(client: httpx.AsyncClient) -
     assert response.json()["error_code"] == ERR_VALIDATION
 
 
-async def test_a_preview_outside_a_declared_bound_is_refused(
+async def test_a_preview_naming_an_unknown_configuration_is_refused(
     client: httpx.AsyncClient, sessions: list[date]
 ) -> None:
-    """AC-ind-3."""
+    """A preview draws stored configurations, so an id that resolves to no row
+    is the failure, not a parameter out of bounds: bounds are enforced where a
+    configuration is saved (S-25.2 G-1)."""
     response = await client.post(
         PREVIEW,
         json={
             "symbol": "RELIANCE",
             "start_date": sessions[100].isoformat(),
             "end_date": sessions[200].isoformat(),
-            "specs": [
-                {
-                    "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
-                    "column_name": BOLLINGER_COLUMN,
-                    "parameter_choices": {"window": {"mode": "manual", "value": 1}},
-                }
-            ],
+            "indicator_config_ids": [UNKNOWN_CONFIG_ID],
         },
     )
 
-    assert response.status_code == 422
-    body = response.json()
-    assert body["error_code"] == ERR_PARAMETER_OUT_OF_RANGE
-    assert body["details"]["name"] == "window"
+    assert response.status_code == 404
+    assert response.json()["error_code"] == ERR_UNKNOWN_INDICATOR_CONFIG
 
 
-async def test_a_preview_inside_the_bounds_returns_the_frame(
-    client: httpx.AsyncClient, sessions: list[date]
+async def test_a_preview_of_the_active_configuration_returns_the_frame(
+    client: httpx.AsyncClient,
+    sessions: list[date],
+    active_indicator_config_ids: dict[str, int],
 ) -> None:
     response = await client.post(
         PREVIEW,
@@ -190,12 +192,8 @@ async def test_a_preview_inside_the_bounds_returns_the_frame(
             "symbol": "RELIANCE",
             "start_date": sessions[100].isoformat(),
             "end_date": sessions[200].isoformat(),
-            "specs": [
-                {
-                    "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
-                    "column_name": BOLLINGER_COLUMN,
-                    "parameter_choices": {},
-                }
+            "indicator_config_ids": [
+                active_indicator_config_ids[INDICATOR_KEY_BOLLINGER_PERCENT_B]
             ],
         },
     )
@@ -203,4 +201,55 @@ async def test_a_preview_inside_the_bounds_returns_the_frame(
     assert response.status_code == 200
     body = response.json()
     assert body["dates"][0] == sessions[100].isoformat()
-    assert len(body["columns"][BOLLINGER_COLUMN]) == len(body["dates"])
+    assert len(body["columns"][INDICATOR_KEY_BOLLINGER_PERCENT_B]) == len(body["dates"])
+
+
+async def test_a_preview_naming_one_configuration_twice_is_refused(
+    client: httpx.AsyncClient,
+    sessions: list[date],
+    active_indicator_config_ids: dict[str, int],
+) -> None:
+    """The same configuration twice would compute one column twice and draw a
+    layer on top of itself, so it is a request error, not a silent no-op."""
+    config_id = active_indicator_config_ids[INDICATOR_KEY_BOLLINGER_PERCENT_B]
+    response = await client.post(
+        PREVIEW,
+        json={
+            "symbol": "RELIANCE",
+            "start_date": sessions[100].isoformat(),
+            "end_date": sessions[200].isoformat(),
+            "indicator_config_ids": [config_id, config_id],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == ERR_VALIDATION
+
+
+async def test_a_preview_of_two_configurations_of_one_indicator_is_refused(
+    client: httpx.AsyncClient,
+    sessions: list[date],
+    active_indicator_config_ids: dict[str, int],
+) -> None:
+    """A layer's column is named after its indicator, so two configurations of
+    one indicator would collapse into a single column and drop a layer."""
+    retired_id = active_indicator_config_ids[INDICATOR_KEY_BOLLINGER_PERCENT_B]
+    saved = await client.post(
+        f"{API_PREFIX}{INDICATORS}/{INDICATOR_KEY_BOLLINGER_PERCENT_B}/versions",
+        json={"parameter_choices": {"window": {"mode": "manual", "value": SECOND_WINDOW}}},
+    )
+    assert saved.status_code == 201
+
+    response = await client.post(
+        PREVIEW,
+        json={
+            "symbol": "RELIANCE",
+            "start_date": sessions[100].isoformat(),
+            "end_date": sessions[200].isoformat(),
+            "indicator_config_ids": [retired_id, saved.json()["id"]],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == ERR_DUPLICATE_PREVIEW_LAYER
+    assert response.json()["details"]["indicator_keys"] == [INDICATOR_KEY_BOLLINGER_PERCENT_B]

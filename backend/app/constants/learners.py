@@ -10,6 +10,14 @@ LEARNER_KEY_LINEAR_REGRESSION: Final = "linear_regression"
 LEARNER_KEY_DECISION_TREE: Final = "decision_tree"
 LEARNER_KEY_RANDOM_FOREST: Final = "random_forest"
 LEARNER_KEY_Q_LEARNING: Final = "q_learning"
+# The families whose own method is a real search, and which therefore also
+# offer the "none" opt-out as an alternative. Linear regression is absent
+# because its own method already is that opt-out (S-25.2 G-5).
+SEARCHING_LEARNER_KEYS: Final[tuple[str, ...]] = (
+    LEARNER_KEY_DECISION_TREE,
+    LEARNER_KEY_RANDOM_FOREST,
+    LEARNER_KEY_Q_LEARNING,
+)
 LEARNER_KEYS: Final[tuple[str, ...]] = (
     LEARNER_KEY_LINEAR_REGRESSION,
     LEARNER_KEY_DECISION_TREE,
@@ -80,3 +88,21 @@ ROUND_TRIP_TRADE_COUNT: Final = 2
 DEFAULT_MINIMUM_HOLDING_DAYS: Final = 5
 DEFAULT_DISCRETIZER_BIN_COUNT: Final = 10
 Q_LEARNING_TRAINING_EPOCHS: Final = 50
+
+# What the Storage tab prints beside each artifact (S-25.2 G-6). The first two
+# are rows the reconciliation walk passes over; the last three are the
+# disagreements it reports.
+ARTIFACT_STATE_MATCHES: Final = "matches"
+ARTIFACT_STATE_SUPERSEDED: Final = "superseded"
+ARTIFACT_STATE_FILE_MISSING: Final = "file_missing"
+ARTIFACT_STATE_DIGEST_MISMATCH: Final = "digest_mismatch"
+ARTIFACT_STATE_ORPHAN: Final = "orphan"
+ARTIFACT_STATES: Final[tuple[str, ...]] = (
+    ARTIFACT_STATE_MATCHES,
+    ARTIFACT_STATE_SUPERSEDED,
+    ARTIFACT_STATE_FILE_MISSING,
+    ARTIFACT_STATE_DIGEST_MISMATCH,
+    ARTIFACT_STATE_ORPHAN,
+)
+# How a version is labelled in that list: "Momentum tree v8".
+STRATEGY_VERSION_LABEL: Final = "{strategy_name} v{version_number}"

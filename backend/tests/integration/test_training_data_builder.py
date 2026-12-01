@@ -43,6 +43,7 @@ from app.domain.learners.learner_registry import LearnerRegistry
 from app.models.api.strategy_version_view import StrategyVersionView
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
 from app.services.indicator_service import IndicatorService
+from app.services.null_bar_coverage import NullBarCoverage
 from app.services.trading_calendar_service import TradingCalendarService
 from app.services.training_data_builder import TrainingDataBuilder
 from tests.support.fake_price_source import FakePriceSourceRepository
@@ -73,22 +74,27 @@ def label_builder_factory(key: str, parameters: Any) -> LabelBuilder:
     return LABEL_BUILDER_CLASSES[key](**parameters)
 
 
+# The view below is built in memory and never inserted, so no pin row is
+# written and the id is only there to satisfy the document's shape.
+UNPERSISTED_CONFIG_ID = 1
+
+
 def indicator_config() -> list[dict[str, Any]]:
     return [
         {
             "indicator_key": INDICATOR_KEY_BOLLINGER_PERCENT_B,
             "column_name": FEATURE_COLUMNS[0],
-            "parameter_choices": {},
+            "indicator_config_id": UNPERSISTED_CONFIG_ID,
         },
         {
             "indicator_key": INDICATOR_KEY_MOMENTUM,
             "column_name": FEATURE_COLUMNS[1],
-            "parameter_choices": {},
+            "indicator_config_id": UNPERSISTED_CONFIG_ID,
         },
         {
             "indicator_key": INDICATOR_KEY_PERCENTAGE_PRICE_OSCILLATOR,
             "column_name": FEATURE_COLUMNS[2],
-            "parameter_choices": {},
+            "indicator_config_id": UNPERSISTED_CONFIG_ID,
         },
     ]
 
@@ -157,7 +163,11 @@ def builder(
         bar_repository, FakePriceSourceRepository({}), exchange_adapter
     )
     indicator_service = IndicatorService(
-        bar_repository, indicator_registry, calendar_service, WARMUP_SAFETY_MULTIPLIER
+        bar_repository,
+        indicator_registry,
+        calendar_service,
+        WARMUP_SAFETY_MULTIPLIER,
+        NullBarCoverage(),
     )
     return TrainingDataBuilder(
         indicator_service=indicator_service,

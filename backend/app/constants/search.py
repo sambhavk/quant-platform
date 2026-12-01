@@ -44,3 +44,4 @@ SELECTION_MODES: Final[tuple[str, ...]] = (
 FITTED_ON_TRAINING: Final = "training"
 FITTED_ON_TRAINING_AND_VALIDATION: Final = "training_and_validation"
 FITTED_ON_VALUES: Final[tuple[str, ...]] = (FITTED_ON_TRAINING, FITTED_ON_TRAINING_AND_VALIDATION)
+UNKNOWN_FITTED_ON_MESSAGE: Final = f"fitted_on must be one of {', '.join(FITTED_ON_VALUES)}."

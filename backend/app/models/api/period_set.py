@@ -13,6 +13,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict
 
 from app.constants.market import PERIOD_TEST, PERIOD_TRAINING, PERIOD_VALIDATION
+from app.exceptions.missing_period_bounds_error import MissingPeriodBoundsError
 
 
 class PeriodSet(BaseModel):
@@ -37,6 +38,15 @@ class PeriodSet(BaseModel):
         if start is None or end is None:
             return None
         return start, end
+
+    def required_bounds(self, period: str) -> tuple[date, date]:
+        """The period's dates, for a caller that has already established the
+        period is present. Raises MissingPeriodBoundsError rather than
+        returning None, so the caller needs no unreachable None branch."""
+        bounds = self.bounds(period)
+        if bounds is None:
+            raise MissingPeriodBoundsError(details={"period": period})
+        return bounds
 
     @property
     def has_test_window(self) -> bool:

@@ -32,6 +32,7 @@ from app.exceptions.unknown_benchmark_policy_error import UnknownBenchmarkPolicy
 from app.models.api.india_cost_rates import DEFAULT_INDIA_COST_RATES
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
 from app.services.benchmark_service import BenchmarkService
+from app.services.null_bar_coverage import NullBarCoverage
 from tests.support.session_seeding import seed_sessions
 
 pytestmark = pytest.mark.integration
@@ -89,7 +90,7 @@ def benchmark_service(
     policy = registry.get(BENCHMARK_POLICY_KEY_BUY_AND_HOLD).factory(
         sizer=FixedCapitalFractionSizer(BENCHMARK_CAPITAL_FRACTION)
     )
-    return BenchmarkService(bar_repository, policy, exchange_adapter)
+    return BenchmarkService(bar_repository, policy, exchange_adapter, NullBarCoverage())
 
 
 def costless_simulator() -> PortfolioSimulator:

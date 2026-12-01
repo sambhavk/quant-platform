@@ -12,8 +12,8 @@ from sqlalchemy import Engine, text
 
 pytestmark = pytest.mark.integration
 
-EXPECTED_HEAD = "0005_validation_period_and_search"
-EXPECTED_TABLE_COUNT = 14
+EXPECTED_HEAD = "0010_run_simulation_config"
+EXPECTED_TABLE_COUNT = 16
 
 
 def _insert_rows_with_nulls(engine: Engine) -> None:

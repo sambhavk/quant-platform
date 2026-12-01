@@ -26,3 +26,7 @@ class SymbolRecord:
     is_active: bool = True
     id: int | None = None
     created_at: datetime | None = None
+    # When a screen last plotted or ran this ticker, which no other column can
+    # answer: a bar's dates say when the market traded, not when anyone looked
+    # (S-25.2 G-3). None means never used since it was resolved.
+    last_used_at: datetime | None = None

@@ -39,8 +39,14 @@ ERR_CALENDAR_NOT_COVERED: Final = "ERR_CALENDAR_NOT_COVERED"
 ERR_CALENDAR_RANGE: Final = "ERR_CALENDAR_RANGE"
 ERR_INSUFFICIENT_HISTORY: Final = "ERR_INSUFFICIENT_HISTORY"
 ERR_NO_BAR_DATA: Final = "ERR_NO_BAR_DATA"
+ERR_UNKNOWN_VENDOR_SYMBOL: Final = "ERR_UNKNOWN_VENDOR_SYMBOL"
 
 ERR_UNKNOWN_INDICATOR: Final = "ERR_UNKNOWN_INDICATOR"
+ERR_UNKNOWN_INDICATOR_CONFIG: Final = "ERR_UNKNOWN_INDICATOR_CONFIG"
+ERR_INDICATOR_CONFIG_IN_USE: Final = "ERR_INDICATOR_CONFIG_IN_USE"
+ERR_INDICATOR_CONFIG_ACTIVE: Final = "ERR_INDICATOR_CONFIG_ACTIVE"
+ERR_INDICATOR_CONFIG_MISMATCH: Final = "ERR_INDICATOR_CONFIG_MISMATCH"
+ERR_DUPLICATE_PREVIEW_LAYER: Final = "ERR_DUPLICATE_PREVIEW_LAYER"
 ERR_PARAMETER_OUT_OF_RANGE: Final = "ERR_PARAMETER_OUT_OF_RANGE"
 ERR_UNKNOWN_PARAMETER: Final = "ERR_UNKNOWN_PARAMETER"
 ERR_INSUFFICIENT_WARMUP: Final = "ERR_INSUFFICIENT_WARMUP"
@@ -52,6 +58,13 @@ ERR_PERIOD_TOO_SHORT: Final = "ERR_PERIOD_TOO_SHORT"
 ERR_WINDOW_OVERLAP: Final = "ERR_WINDOW_OVERLAP"
 ERR_INSUFFICIENT_PURGE: Final = "ERR_INSUFFICIENT_PURGE"
 ERR_VALIDATION_PERIOD_REQUIRED: Final = "ERR_VALIDATION_PERIOD_REQUIRED"
+ERR_RANGE_NOT_APPLICABLE: Final = "ERR_RANGE_NOT_APPLICABLE"
+ERR_PERIOD_NOT_APPLICABLE: Final = "ERR_PERIOD_NOT_APPLICABLE"
+ERR_RANGE_REQUIRED: Final = "ERR_RANGE_REQUIRED"
+ERR_ARTIFACT_NOT_ORPHAN: Final = "ERR_ARTIFACT_NOT_ORPHAN"
+ERR_JOB_NOT_RETRYABLE: Final = "ERR_JOB_NOT_RETRYABLE"
+ERR_JOB_ALREADY_LIVE: Final = "ERR_JOB_ALREADY_LIVE"
+ERR_ARTIFACT_WRITE_IN_FLIGHT: Final = "ERR_ARTIFACT_WRITE_IN_FLIGHT"
 
 ERR_UNKNOWN_SEARCH_METHOD: Final = "ERR_UNKNOWN_SEARCH_METHOD"
 ERR_SEARCH_DEGENERATE: Final = "ERR_SEARCH_DEGENERATE"
@@ -133,7 +146,24 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
         "The symbol has more leading empty rows than the listing lag allows."
     ),
     ERR_NO_BAR_DATA: "The symbol has no stored bar in that range.",
+    ERR_UNKNOWN_VENDOR_SYMBOL: (
+        "The vendor has no bars for that symbol, so it cannot be added to the universe."
+    ),
     ERR_UNKNOWN_INDICATOR: "No indicator is registered for that key.",
+    ERR_UNKNOWN_INDICATOR_CONFIG: "No indicator configuration matches that identifier.",
+    ERR_INDICATOR_CONFIG_IN_USE: (
+        "A strategy version is pinned to that indicator configuration, so it cannot be deleted."
+    ),
+    ERR_INDICATOR_CONFIG_ACTIVE: (
+        "The active indicator configuration cannot be deleted. Save a new version first."
+    ),
+    ERR_INDICATOR_CONFIG_MISMATCH: (
+        "That indicator configuration belongs to a different indicator."
+    ),
+    ERR_DUPLICATE_PREVIEW_LAYER: (
+        "A preview names two configurations of the same indicator, which would "
+        "draw two layers under one column name."
+    ),
     ERR_PARAMETER_OUT_OF_RANGE: "The parameter value is outside its declared kind or bounds.",
     ERR_UNKNOWN_PARAMETER: "The owner declares no parameter with that name.",
     ERR_INSUFFICIENT_WARMUP: "The calendar cannot supply the warmup bars the indicators need.",
@@ -144,6 +174,25 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
     ERR_WINDOW_OVERLAP: "The evaluation window intersects another period.",
     ERR_INSUFFICIENT_PURGE: "Two periods are closer than the purge gap allows.",
     ERR_VALIDATION_PERIOD_REQUIRED: "This strategy version needs a validation period.",
+    ERR_RANGE_NOT_APPLICABLE: (
+        "This run takes its dates from the named periods, so a date range cannot be given."
+    ),
+    ERR_PERIOD_NOT_APPLICABLE: (
+        "This strategy version has no such named period, so it can only be run over a date range."
+    ),
+    ERR_RANGE_REQUIRED: "This run needs a date range, and none was given.",
+    ERR_JOB_NOT_RETRYABLE: "Only a failed job can be retried.",
+    ERR_JOB_ALREADY_LIVE: (
+        "Another job of that type is already queued or running under the same idempotency key."
+    ),
+    ERR_ARTIFACT_WRITE_IN_FLIGHT: (
+        "A model fit is still running, so a file with no row yet may be one it is about to "
+        "record. Wait for it to finish before deleting orphans."
+    ),
+    ERR_ARTIFACT_NOT_ORPHAN: (
+        "A trained model still references that artifact, so only the reconciliation check "
+        "may report it."
+    ),
     ERR_UNKNOWN_SEARCH_METHOD: "No hyperparameter search is registered for that learner.",
     ERR_SEARCH_DEGENERATE: "No trial produced a finite objective value.",
     ERR_SEARCH_RUN_NOT_FOUND: "No hyperparameter search run matches that identifier.",
@@ -230,7 +279,13 @@ ERROR_HTTP_STATUS: Final[dict[str, int]] = {
     ERR_CALENDAR_RANGE: HTTP_STATUS_CONFLICT,
     ERR_INSUFFICIENT_HISTORY: HTTP_STATUS_CONFLICT,
     ERR_NO_BAR_DATA: HTTP_STATUS_NOT_FOUND,
+    ERR_UNKNOWN_VENDOR_SYMBOL: HTTP_STATUS_NOT_FOUND,
     ERR_UNKNOWN_INDICATOR: HTTP_STATUS_NOT_FOUND,
+    ERR_UNKNOWN_INDICATOR_CONFIG: HTTP_STATUS_NOT_FOUND,
+    ERR_INDICATOR_CONFIG_IN_USE: HTTP_STATUS_CONFLICT,
+    ERR_INDICATOR_CONFIG_ACTIVE: HTTP_STATUS_CONFLICT,
+    ERR_INDICATOR_CONFIG_MISMATCH: HTTP_STATUS_UNPROCESSABLE,
+    ERR_DUPLICATE_PREVIEW_LAYER: HTTP_STATUS_UNPROCESSABLE,
     ERR_PARAMETER_OUT_OF_RANGE: HTTP_STATUS_UNPROCESSABLE,
     ERR_UNKNOWN_PARAMETER: HTTP_STATUS_UNPROCESSABLE,
     ERR_INSUFFICIENT_WARMUP: HTTP_STATUS_CONFLICT,
@@ -241,6 +296,13 @@ ERROR_HTTP_STATUS: Final[dict[str, int]] = {
     ERR_WINDOW_OVERLAP: HTTP_STATUS_CONFLICT,
     ERR_INSUFFICIENT_PURGE: HTTP_STATUS_CONFLICT,
     ERR_VALIDATION_PERIOD_REQUIRED: HTTP_STATUS_UNPROCESSABLE,
+    ERR_RANGE_NOT_APPLICABLE: HTTP_STATUS_UNPROCESSABLE,
+    ERR_PERIOD_NOT_APPLICABLE: HTTP_STATUS_UNPROCESSABLE,
+    ERR_RANGE_REQUIRED: HTTP_STATUS_UNPROCESSABLE,
+    ERR_ARTIFACT_NOT_ORPHAN: HTTP_STATUS_CONFLICT,
+    ERR_JOB_NOT_RETRYABLE: HTTP_STATUS_CONFLICT,
+    ERR_JOB_ALREADY_LIVE: HTTP_STATUS_CONFLICT,
+    ERR_ARTIFACT_WRITE_IN_FLIGHT: HTTP_STATUS_CONFLICT,
     ERR_UNKNOWN_SEARCH_METHOD: HTTP_STATUS_NOT_FOUND,
     ERR_SEARCH_DEGENERATE: HTTP_STATUS_INTERNAL,
     ERR_SEARCH_RUN_NOT_FOUND: HTTP_STATUS_NOT_FOUND,

@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Final
 
-DEFAULT_CONFIG_SCHEMA_VERSION: Final = 1
+# 2 since S-25.2 G-1: an indicator entry names a stored indicator
+# configuration by id instead of carrying its own parameter choices.
+DEFAULT_CONFIG_SCHEMA_VERSION: Final = 2
 
 
 @dataclass(frozen=True, slots=True)

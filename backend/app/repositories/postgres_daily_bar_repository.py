@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
+from typing import Any, Final
 
 import pandas as pd
-from sqlalchemy import func, select, text
+from sqlalchemy import CursorResult, delete, func, literal_column, select, text
 from sqlalchemy import or_ as sa_or
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
@@ -25,9 +26,11 @@ from app.exceptions.missing_bar_data_error import MissingBarDataError
 from app.exceptions.unknown_exchange_error import UnknownExchangeError
 from app.exceptions.unknown_symbol_error import UnknownSymbolError
 from app.models.api.bar_coverage import BarCoverage
+from app.models.api.bar_storage_row import BarStorageRow
 from app.models.api.bar_upsert_result import BarUpsertResult
 from app.models.orm.daily_bar import DailyBar
 from app.models.orm.exchange import Exchange
+from app.models.orm.strategy import Strategy
 from app.models.orm.symbol import Symbol
 from app.models.orm.trading_day import TradingDay
 from app.repositories.bar_repository import BarRepository
@@ -38,6 +41,13 @@ UPSERT_COLUMNS = ("open", "high", "low", "close", "volume", "is_filled")
 # reports its inserts and its updates separately.
 WAS_INSERTED = text("(xmax = 0) AS was_inserted")
 IS_FILLED_COLUMN = "is_filled"
+
+
+# The composite reference pg_column_size needs to measure a whole row, which
+# is the table name used as a value rather than a column list.
+DAILY_BARS_COMPOSITE: Final = "daily_bars"
+NO_BYTES: Final = 0
+NO_ROWS_DELETED: Final = 0
 
 
 class PostgresDailyBarRepository(BarRepository):
@@ -162,6 +172,107 @@ class PostgresDailyBarRepository(BarRepository):
             frame = frame.reindex(pd.DatetimeIndex(pd.to_datetime(pd.Series(calendar))))
             frame.index.name = DATE_INDEX_NAME
         return frame.ffill().bfill()
+
+    def count_bars(self, symbol: str, start_date: date, end_date: date) -> int:
+        """Counts rather than loads: the fetch plan needs the number only, and
+        a warmup-extended span can run to thousands of bars. An unknown ticker
+        counts zero instead of raising, because planning a fetch for a symbol
+        that was never fetched is the whole point."""
+        with self._session_factory() as session:
+            symbol_id = session.execute(
+                select(Symbol.id).where(Symbol.symbol == symbol)
+            ).scalar_one_or_none()
+            if symbol_id is None:
+                return 0
+            return int(
+                session.execute(
+                    select(func.count())
+                    .select_from(DailyBar)
+                    .where(
+                        DailyBar.symbol_id == symbol_id,
+                        DailyBar.trade_date >= start_date,
+                        DailyBar.trade_date <= end_date,
+                    )
+                ).scalar_one()
+            )
+
+    def list_bar_storage(self, limit: int, offset: int) -> tuple[BarStorageRow, ...]:
+        """One grouped read. `estimated_bytes` is the sum of the stored row
+        widths `pg_column_size` reports, which is an estimate because it
+        counts the rows and not the pages, the indexes or the free space -
+        which is why the screen labels it one."""
+        stored_bytes = func.coalesce(
+            func.sum(func.pg_column_size(literal_column(DAILY_BARS_COMPOSITE))), NO_BYTES
+        )
+        statement = (
+            select(
+                Symbol.id,
+                Symbol.symbol,
+                func.count(DailyBar.trade_date),
+                stored_bytes,
+                func.min(DailyBar.trade_date),
+                func.max(DailyBar.trade_date),
+                select(func.count())
+                .select_from(Strategy)
+                .where(Strategy.symbol_id == Symbol.id)
+                .correlate(Symbol)
+                .scalar_subquery(),
+            )
+            .join(DailyBar, DailyBar.symbol_id == Symbol.id)
+            .group_by(Symbol.id, Symbol.symbol)
+            .order_by(stored_bytes.desc(), Symbol.symbol)
+            .limit(limit)
+            .offset(offset)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return tuple(
+            BarStorageRow(
+                symbol_id=row[0],
+                symbol=row[1],
+                session_count=int(row[2]),
+                estimated_bytes=int(row[3]),
+                first_date=row[4],
+                last_date=row[5],
+                used_by_strategy_count=int(row[6]),
+            )
+            for row in rows
+        )
+
+    def count_stored_symbols(self) -> int:
+        statement = select(func.count(func.distinct(DailyBar.symbol_id)))
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    def delete_symbol_bars(self, symbol_id: int) -> int:
+        with self._session_factory() as session:
+            deleted: CursorResult[Any] = session.execute(  # type: ignore[assignment]
+                delete(DailyBar).where(DailyBar.symbol_id == symbol_id)
+            )
+            session.commit()
+            return int(deleted.rowcount)
+
+    def list_coverage(self, symbol_ids: Sequence[int]) -> dict[int, BarCoverage]:
+        if not symbol_ids:
+            return {}
+        statement = (
+            select(
+                DailyBar.symbol_id,
+                func.min(DailyBar.trade_date),
+                func.max(DailyBar.trade_date),
+                func.count(DailyBar.trade_date),
+            )
+            .where(DailyBar.symbol_id.in_(symbol_ids))
+            .group_by(DailyBar.symbol_id)
+        )
+        with self._session_factory() as session:
+            rows = session.execute(statement).all()
+        return {
+            int(symbol_id): BarCoverage(
+                first_date=first_date, last_date=last_date, bar_count=int(bar_count)
+            )
+            for symbol_id, first_date, last_date, bar_count in rows
+        }
 
     def get_symbol_coverage(self, symbol_id: int) -> BarCoverage:
         with self._session_factory() as session:

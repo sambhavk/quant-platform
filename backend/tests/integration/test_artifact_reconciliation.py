@@ -62,7 +62,7 @@ def strategy_version_id(
     session_factory: sessionmaker[Session], migrated_engine: Engine, seeded_symbol: int
 ) -> Iterator[int]:
     delete_strategy_graph(migrated_engine)
-    created = PostgresStrategyRepository(session_factory).create_with_first_version(
+    created = PostgresStrategyRepository(session_factory).create(
         StrategySummary(name="Reconciled", kind=STRATEGY_KIND_ML, symbol_id=seeded_symbol),
         StrategyVersionSummary(config={}, resolved_parameters={}, seed=SEED),
     )

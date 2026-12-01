@@ -80,6 +80,13 @@ class BacktestRun(IdentityMixin, TimestampMixin, Base):
     position_sizer_key: Mapped[str] = mapped_column(Text, nullable=False)
     benchmark_policy_key: Mapped[str] = mapped_column(Text, nullable=False)
     metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    # Everything else the run was frozen with: round lot, execution delay,
+    # impact parameters, benchmark symbol, the indicator configurations it
+    # pinned and the artifact digest it loaded. One document because they are
+    # only ever displayed together (S-25.2 G-7).
+    simulation_config: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     seed: Mapped[int] = mapped_column(Integer, nullable=False)
 
     cumulative_return: Mapped[float] = _metric_column()

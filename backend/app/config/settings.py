@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "text"] = "json"
 
-    model_artifact_dir: Path = Path("./var/models")
-    export_temp_dir: Path = Path("./var/exports")
+    model_artifact_dir: Path = Path("./runtime/models")
+    export_temp_dir: Path = Path("./runtime/exports")
 
     worker_concurrency: int = Field(default=1, ge=1)
     worker_job_types: tuple[str, ...] = DEFAULT_WORKER_JOB_TYPES
@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     job_timeout_seconds: int = Field(default=1800, gt=0)
     max_job_attempts: int = Field(default=3, ge=1)
     progress_throttle_seconds: float = Field(default=0.5, ge=0)
+
+    # Whether a read may fetch the span it was asked for. On, a plot or a run
+    # that names a span nobody has opened before fetches and keeps it instead
+    # of refusing. Off, only the explicit sync jobs reach the vendor, which is
+    # what the test suites and an offline session want.
+    auto_fetch_missing_bars: bool = True
 
     yfinance_request_timeout_seconds: int = Field(default=30, gt=0)
     yfinance_max_retries: int = Field(default=3, ge=0)

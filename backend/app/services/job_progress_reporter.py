@@ -11,6 +11,7 @@ signal-based limit cannot reach (S-6.18).
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from app.exceptions.job_cancelled_error import JobCancelledError
 from app.exceptions.job_timeout_error import JobTimeoutError
@@ -35,14 +36,14 @@ class JobProgressReporter:
         self._started_at = time.monotonic()
         self._last_written_at = 0.0
 
-    def report(self, fraction: float) -> None:
+    def report(self, fraction: float, detail: dict[str, Any] | None = None) -> None:
         self._raise_if_over_deadline()
         now = time.monotonic()
         is_due = now - self._last_written_at >= self._throttle_seconds
         if not is_due and fraction < ALWAYS_REPORT_AT:
             return
         self._last_written_at = now
-        self._job_repository.update_progress(self._job_id, fraction)
+        self._job_repository.update_progress(self._job_id, fraction, detail)
 
     def raise_if_cancelled(self) -> None:
         self._raise_if_over_deadline()

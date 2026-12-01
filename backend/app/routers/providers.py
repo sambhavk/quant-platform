@@ -31,6 +31,7 @@ from app.domain.strategies.condition_operator_registry import ConditionOperatorR
 from app.domain.strategies.strategy_kind_registry import StrategyKindRegistry
 from app.repositories.backtest_run_repository import BacktestRunRepository
 from app.repositories.bar_repository import BarRepository
+from app.repositories.indicator_config_repository import IndicatorConfigRepository
 from app.repositories.job_repository import JobRepository
 from app.repositories.platform_metrics_repository import PlatformMetricsRepository
 from app.repositories.price_source_registry import PriceSourceRegistry
@@ -40,9 +41,23 @@ from app.repositories.strategy_read_repository import StrategyReadRepository
 from app.repositories.strategy_write_repository import StrategyWriteRepository
 from app.repositories.symbol_repository import SymbolRepository
 from app.repositories.trained_model_repository import TrainedModelRepository
+from app.services.artifact_store_service import ArtifactStoreService
+from app.services.bar_coverage import BarCoverage
+from app.services.bar_fetch_planner import BarFetchPlanner
+from app.services.bar_storage_service import BarStorageService
 from app.services.catalog_serializer import CatalogSerializer
+from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.indicator_service import IndicatorService
+from app.services.job_subject_namer import JobSubjectNamer
 from app.services.parameter_resolver import ParameterResolver
+from app.services.period_set_planner import PeriodSetPlanner
+from app.services.registry_consistency_checker import RegistryConsistencyChecker
+from app.services.run_comparison_builder import RunComparisonBuilder
+from app.services.run_window_resolver import RunWindowResolver
+from app.services.strategy_list_service import StrategyListService
+from app.services.symbol_list_service import SymbolListService
+from app.services.symbol_resolution_service import SymbolResolutionService
+from app.services.symbol_usage_recorder import SymbolUsageRecorder
 from app.services.trading_calendar_service import TradingCalendarService
 from app.services.window_validator import WindowValidator
 
@@ -79,9 +94,24 @@ class DependencyContainer(Protocol):
     search_run_repository: SearchRunRepository
     platform_metrics_repository: PlatformMetricsRepository
     schema_version_repository: SchemaVersionRepository
+    indicator_config_repository: IndicatorConfigRepository
     calendar_service: TradingCalendarService
     indicator_service: IndicatorService
+    indicator_registry_service: IndicatorRegistryService
+    bar_coverage: BarCoverage
+    bar_fetch_planner: BarFetchPlanner
+    symbol_resolution_service: SymbolResolutionService
     window_validator: WindowValidator
+    run_window_resolver: RunWindowResolver
+    period_set_planner: PeriodSetPlanner
+    symbol_list_service: SymbolListService
+    symbol_usage_recorder: SymbolUsageRecorder
+    strategy_list_service: StrategyListService
+    run_comparison_builder: RunComparisonBuilder
+    job_subject_namer: JobSubjectNamer
+    artifact_store_service: ArtifactStoreService
+    bar_storage_service: BarStorageService
+    registry_consistency_checker: RegistryConsistencyChecker
 
 
 DEPENDENCIES_STATE_ATTRIBUTE: Final = "dependencies"
@@ -163,17 +193,74 @@ def get_indicator_service(container: InjectedContainer) -> IndicatorService:
     return container.indicator_service
 
 
+def get_indicator_config_repository(container: InjectedContainer) -> IndicatorConfigRepository:
+    return container.indicator_config_repository
+
+
+def get_indicator_registry_service(container: InjectedContainer) -> IndicatorRegistryService:
+    return container.indicator_registry_service
+
+
+def get_bar_fetch_planner(container: InjectedContainer) -> BarFetchPlanner:
+    return container.bar_fetch_planner
+
+
+def get_bar_coverage(container: InjectedContainer) -> BarCoverage:
+    return container.bar_coverage
+
+
+def get_symbol_resolution_service(container: InjectedContainer) -> SymbolResolutionService:
+    return container.symbol_resolution_service
+
+
 def get_window_validator(container: InjectedContainer) -> WindowValidator:
     return container.window_validator
 
 
+def get_run_window_resolver(container: InjectedContainer) -> RunWindowResolver:
+    return container.run_window_resolver
+
+
+def get_period_set_planner(container: InjectedContainer) -> PeriodSetPlanner:
+    return container.period_set_planner
+
+
+def get_symbol_list_service(container: InjectedContainer) -> SymbolListService:
+    return container.symbol_list_service
+
+
+def get_symbol_usage_recorder(container: InjectedContainer) -> SymbolUsageRecorder:
+    return container.symbol_usage_recorder
+
+
+def get_strategy_list_service(container: InjectedContainer) -> StrategyListService:
+    return container.strategy_list_service
+
+
+def get_run_comparison_builder(container: InjectedContainer) -> RunComparisonBuilder:
+    return container.run_comparison_builder
+
+
+def get_job_subject_namer(container: InjectedContainer) -> JobSubjectNamer:
+    return container.job_subject_namer
+
+
+def get_artifact_store_service(container: InjectedContainer) -> ArtifactStoreService:
+    return container.artifact_store_service
+
+
+def get_bar_storage_service(container: InjectedContainer) -> BarStorageService:
+    return container.bar_storage_service
+
+
+def get_registry_consistency_checker(
+    container: InjectedContainer,
+) -> RegistryConsistencyChecker:
+    return container.registry_consistency_checker
+
+
 def get_catalog_serializer() -> CatalogSerializer:
     return CatalogSerializer()
-
-
-def get_indicator_parameter_resolver(container: InjectedContainer) -> ParameterResolver:
-    registry = container.registries.indicators
-    return ParameterResolver(lambda key: registry.get(key).parameters)
 
 
 def get_learner_parameter_resolver(container: InjectedContainer) -> ParameterResolver:

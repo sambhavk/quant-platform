@@ -24,4 +24,9 @@ class JobHandler(ABC):
         rather than inside the work."""
 
     @abstractmethod
-    def execute(self, payload: dict[str, Any], progress: ProgressReporter) -> dict[str, Any]: ...
+    def execute(
+        self, payload: dict[str, Any], progress: ProgressReporter, job_id: int
+    ) -> dict[str, Any]:
+        """`job_id` is the row this execution belongs to. A handler that
+        enqueues a follow-up job keys it on that id, so a retry of the same
+        row cannot queue the follow-up twice (S-25.2 G-5)."""

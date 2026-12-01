@@ -37,11 +37,14 @@ from app.constants.endpoints import (
 )
 from app.domain.exchanges.exchange_adapter import ExchangeAdapter
 from app.domain.market.timeframe import Timeframe
+from app.exceptions.duplicate_preview_layer_error import DuplicatePreviewLayerError
 from app.models.api.catalog_entry_response import CatalogEntryResponse
+from app.models.api.indicator_config_record import IndicatorConfigRecord
 from app.models.api.indicator_frame_response import IndicatorFrameResponse
 from app.models.api.indicator_preview_request import IndicatorPreviewRequest
 from app.models.api.page import Page
 from app.models.api.resolved_indicator_spec import ResolvedIndicatorSpec
+from app.repositories.indicator_config_repository import IndicatorConfigRepository
 from app.routers.pagination import (
     DEFAULT_LIMIT,
     DEFAULT_OFFSET,
@@ -54,21 +57,23 @@ from app.routers.providers import (
     RegistryContainer,
     get_catalog_serializer,
     get_exchange,
-    get_indicator_parameter_resolver,
+    get_indicator_config_repository,
     get_indicator_service,
     get_registries,
 )
 from app.services.catalog_serializer import CatalogSerializer
 from app.services.indicator_service import IndicatorService
-from app.services.parameter_resolver import ParameterResolver
 
 router = APIRouter(tags=["catalog"])
+ONE_LAYER_PER_INDICATOR: Final = 1
 
 InjectedRegistries = Annotated[RegistryContainer, Depends(get_registries)]
 InjectedExchange = Annotated[ExchangeAdapter, Depends(get_exchange)]
 InjectedSerializer = Annotated[CatalogSerializer, Depends(get_catalog_serializer)]
 InjectedIndicators = Annotated[IndicatorService, Depends(get_indicator_service)]
-InjectedIndicatorResolver = Annotated[ParameterResolver, Depends(get_indicator_parameter_resolver)]
+InjectedIndicatorConfigs = Annotated[
+    IndicatorConfigRepository, Depends(get_indicator_config_repository)
+]
 ExchangeQuery = Annotated[str | None, Query(min_length=1, alias="exchange")]
 
 MemberSource = Callable[[RegistryContainer, str | None], Sequence[Any]]
@@ -239,25 +244,34 @@ for catalog_route in CATALOG_ROUTES:
 def preview_indicators(
     request: IndicatorPreviewRequest,
     indicators: InjectedIndicators,
-    resolver: InjectedIndicatorResolver,
+    indicator_configs: InjectedIndicatorConfigs,
 ) -> IndicatorFrameResponse:
-    """The preview resolves its parameters through the same resolver a saved
-    strategy uses, so a value outside a declared bound is refused identically
-    (AC-ind-3)."""
+    """The preview draws the stored configurations the request names, which is
+    what the ticker plot promises: every layer uses exactly the configuration
+    saved in the registry, so a plot and a strategy built on the same version
+    cannot disagree (S-25.2 G-1). An id that resolves to no row raises
+    UnknownIndicatorConfigError naming it."""
+    records = indicator_configs.get_many(tuple(request.indicator_config_ids))
+    _reject_repeated_indicators(records)
     specs = tuple(
         ResolvedIndicatorSpec(
-            indicator_key=spec.indicator_key,
-            column_name=spec.column_name,
-            resolved={
-                name: parameter.value
-                for name, parameter in resolver.resolve(
-                    spec.indicator_key, dict(spec.parameter_choices)
-                ).items()
-            },
+            indicator_key=record.indicator_key,
+            column_name=record.indicator_key,
+            resolved=dict(record.parameters),
         )
-        for spec in request.specs
+        for record in records
     )
     frame = indicators.build_indicator_frame(
         request.symbol, request.start_date, request.end_date, specs
     )
     return IndicatorFrameResponse.from_frame(frame)
+
+
+def _reject_repeated_indicators(records: tuple[IndicatorConfigRecord, ...]) -> None:
+    """A layer's column is named after its indicator, so two configurations of
+    one indicator in the same preview would collapse into a single column and
+    silently drop a layer."""
+    keys = [record.indicator_key for record in records]
+    repeated = sorted({key for key in keys if keys.count(key) > ONE_LAYER_PER_INDICATOR})
+    if repeated:
+        raise DuplicatePreviewLayerError(details={"indicator_keys": repeated})

@@ -69,7 +69,7 @@ def repository(session_factory: sessionmaker[Session]) -> PostgresSearchRunRepos
 
 @pytest.fixture
 def strategy_version_id(session_factory: sessionmaker[Session], strategy_symbol: int) -> int:
-    created = PostgresStrategyRepository(session_factory).create_with_first_version(
+    created = PostgresStrategyRepository(session_factory).create(
         StrategySummary(name="Search owner", kind=STRATEGY_KIND_ML, symbol_id=strategy_symbol),
         StrategyVersionSummary(
             config={},

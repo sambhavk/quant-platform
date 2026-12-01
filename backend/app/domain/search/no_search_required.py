@@ -22,12 +22,22 @@ ONLY_TRIAL_INDEX = 0
 
 
 class NoSearchRequired(HyperparameterSearch):
-    def __init__(self, hyperparameters: dict[str, int | float] | None = None) -> None:
+    def __init__(
+        self,
+        hyperparameters: dict[str, int | float] | None = None,
+        learner_key: str = LEARNER_KEY_LINEAR_REGRESSION,
+    ) -> None:
         self._hyperparameters: dict[str, int | float] = dict(hyperparameters or {})
+        self._learner_key = learner_key
 
     @property
     def learner_key(self) -> str:
-        return LEARNER_KEY_LINEAR_REGRESSION
+        """Which family this instance stands in for. Linear regression's only
+        method, and every other family's opt-out: "None - use the learner
+        values" on the Search tab is this member registered as an alternative
+        for that family, not a branch in the service (S-25.2 G-5).
+        """
+        return self._learner_key
 
     @property
     def search_key(self) -> str:
@@ -40,7 +50,7 @@ class NoSearchRequired(HyperparameterSearch):
     def bind_resolved_hyperparameters(
         self, hyperparameters: dict[str, int | float]
     ) -> HyperparameterSearch:
-        return NoSearchRequired(hyperparameters)
+        return NoSearchRequired(hyperparameters, self._learner_key)
 
     def enumerate_candidates(self) -> Iterator[dict[str, int | float]]:
         yield dict(self._hyperparameters)

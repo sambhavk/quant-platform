@@ -8,6 +8,16 @@ from __future__ import annotations
 
 from typing import Final
 
+# The field names a strategy config document uses for its indicator list
+# (S-25.2 G-1). Both the version assembler and the repository that writes the
+# pin rows read them, so neither spells one inline.
+CONFIG_FIELD_INDICATORS: Final = "indicators"
+CONFIG_FIELD_INDICATOR_CONFIG_ID: Final = "indicator_config_id"
+CONFIG_FIELD_COLUMN_NAME: Final = "column_name"
+# The learner an ML config names. Read out of the stored config by the
+# Strategies list, which has to print the learner before anything is fitted.
+CONFIG_FIELD_LEARNER_KEY: Final = "learner_key"
+
 MAX_RULE_DEPTH: Final = 6
 MAX_RULE_NODES: Final = 40
 
@@ -36,3 +46,23 @@ STRATEGY_KIND_ML: Final = "ml"
 
 PREVIOUS_BAR_SHIFT: Final = 1
 MINIMUM_CONFIDENCE_DEFAULT: Final = 0.0
+
+# What the Strategies table's "Can it run?" column prints (S-25.2 G-3). The
+# order is the order they are tested in: a strategy with no version cannot be
+# anything else, and a search in flight outranks a missing model because the
+# search is what will produce one.
+RUNNABILITY_DRAFT_ONLY: Final = "draft_only"
+RUNNABILITY_SEARCHING: Final = "searching"
+RUNNABILITY_NEEDS_MODEL: Final = "needs_model"
+RUNNABILITY_READY: Final = "ready"
+RUNNABILITY_STATES: Final[tuple[str, ...]] = (
+    RUNNABILITY_READY,
+    RUNNABILITY_SEARCHING,
+    RUNNABILITY_NEEDS_MODEL,
+    RUNNABILITY_DRAFT_ONLY,
+)
+
+# Whether the version's pinned indicator configurations are still the active
+# ones, which is the "pinned v2" badge in the table.
+INDICATOR_PIN_STATE_CURRENT: Final = "current"
+INDICATOR_PIN_STATE_BEHIND_ACTIVE: Final = "behind_active"

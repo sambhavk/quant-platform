@@ -25,6 +25,7 @@ from app.exceptions.insufficient_warmup_error import InsufficientWarmupError
 from app.models.api.resolved_indicator_spec import ResolvedIndicatorSpec
 from app.repositories.postgres_daily_bar_repository import PostgresDailyBarRepository
 from app.services.indicator_service import IndicatorService
+from app.services.null_bar_coverage import NullBarCoverage
 from app.services.trading_calendar_service import TradingCalendarService
 from tests.support.fake_price_source import FakePriceSourceRepository
 from tests.support.session_seeding import seed_sessions
@@ -54,7 +55,9 @@ def service(
     calendar_service = TradingCalendarService(
         bar_repository, FakePriceSourceRepository({}), exchange_adapter
     )
-    return IndicatorService(bar_repository, registry, calendar_service, WARMUP_SAFETY_MULTIPLIER)
+    return IndicatorService(
+        bar_repository, registry, calendar_service, WARMUP_SAFETY_MULTIPLIER, NullBarCoverage()
+    )
 
 
 def test_the_registry_holds_every_built_in_indicator(registry: IndicatorRegistry) -> None:

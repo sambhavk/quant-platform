@@ -21,10 +21,11 @@ from app.domain.simulation.position_sizer_registry import PositionSizerRegistry
 from app.domain.simulation.trade_builder import TradeBuilder
 from app.models.api.backtest_request import BacktestRequest
 from app.repositories.bar_repository import BarRepository
+from app.services.bar_coverage import BarCoverage
 from app.services.benchmark_service import BenchmarkService
 from app.services.indicator_service import IndicatorService
-from app.services.parameter_resolver import ParameterResolver
 from app.services.period_runner import PeriodRunner
+from app.services.sizer_parameter_resolution import resolve_sizer_parameters
 
 
 class PeriodRunnerFactory:
@@ -39,6 +40,7 @@ class PeriodRunnerFactory:
         benchmark_capital_fraction: Decimal,
         risk_free_rate: float,
         execution_delay_days: int,
+        bar_coverage: BarCoverage,
     ) -> None:
         self._indicator_service = indicator_service
         self._bar_repository = bar_repository
@@ -49,6 +51,7 @@ class PeriodRunnerFactory:
         self._benchmark_capital_fraction = benchmark_capital_fraction
         self._risk_free_rate = risk_free_rate
         self._execution_delay_days = execution_delay_days
+        self._bar_coverage = bar_coverage
 
     def create(
         self, request: BacktestRequest, exchange: ExchangeAdapter, allow_short: bool
@@ -67,17 +70,23 @@ class PeriodRunnerFactory:
             trade_builder=TradeBuilder(sizer, self._execution_delay_days),
             simulator=PortfolioSimulator(cost_model, allow_short=allow_short),
             metrics_service=MetricsService(self._metric_registry, exchange, self._risk_free_rate),
-            benchmark_service=BenchmarkService(self._bar_repository, benchmark_policy, exchange),
+            benchmark_service=BenchmarkService(
+                self._bar_repository,
+                benchmark_policy,
+                exchange,
+                self._bar_coverage,
+            ),
         )
 
     def _build_sizer(self, request: BacktestRequest) -> PositionSizer:
         """A sizer's own parameters go through the same resolver, and the same
-        declared bounds, as every other parameter in the platform (S-6.8)."""
+        declared bounds, as every other parameter in the platform (S-6.8).
+        Resolved by the shared function, because the run row records the same
+        values and the two may not drift (S-25.2 G-7)."""
         definition = self._position_sizer_registry.get(request.position_sizer_key)
-        resolver = ParameterResolver(lambda _key: definition.parameters)
-        resolved = resolver.resolve(definition.key, request.position_sizer_parameters)
-        arguments = {name: parameter.value for name, parameter in resolved.items()}
-        return definition.factory(**arguments)
+        return definition.factory(
+            **resolve_sizer_parameters(definition, request.position_sizer_parameters)
+        )
 
     def _build_benchmark_sizer(self) -> PositionSizer:
         """The benchmark commits its own fraction of capital, which is not the

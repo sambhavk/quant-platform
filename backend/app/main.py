@@ -32,6 +32,7 @@ from app.exceptions.domain_error import DomainError
 from app.routers import (
     catalog_router,
     health_router,
+    indicators_router,
     jobs_router,
     market_data_router,
     metrics_router,
@@ -39,6 +40,7 @@ from app.routers import (
     searches_router,
     strategies_router,
     symbols_router,
+    system_router,
 )
 from app.routers.providers import install_dependencies
 
@@ -53,11 +55,13 @@ API_ROUTERS = (
     symbols_router.router,
     market_data_router.router,
     catalog_router.router,
+    indicators_router.router,
     strategies_router.router,
     searches_router.router,
     runs_router.router,
     jobs_router.router,
     metrics_router.router,
+    system_router.router,
 )
 
 

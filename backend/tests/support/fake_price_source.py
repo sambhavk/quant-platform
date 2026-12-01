@@ -14,6 +14,7 @@ import pandas as pd
 
 from app.constants.market import VENDOR_KEY_YFINANCE
 from app.domain.market.timeframe import Timeframe
+from app.exceptions.price_download_error import PriceDownloadError
 from app.repositories.price_source_repository import PriceSourceRepository
 
 
@@ -48,6 +49,11 @@ class FakePriceSourceRepository(PriceSourceRepository):
         self.calls.append((vendor_symbol, start_date, end_date))
         if self._failure is not None:
             raise self._failure
+        if vendor_symbol not in self._frames:
+            # What the real adapter does with a ticker the vendor has never
+            # heard of: the download comes back with no price columns, which
+            # is a download failure rather than an empty series.
+            raise PriceDownloadError(details={"vendor_symbol": vendor_symbol})
         frame = self._frames[vendor_symbol]
         mask = (frame.index >= pd.Timestamp(start_date)) & (frame.index <= pd.Timestamp(end_date))
         return frame.loc[mask].copy()

@@ -8,10 +8,11 @@ job.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import CursorResult, Select, desc, func, select, text, update
+from sqlalchemy import BigInteger, CursorResult, Select, delete, desc, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.constants.errors import ERR_JOB_ABANDONED, ERROR_MESSAGES
@@ -21,10 +22,14 @@ from app.constants.jobs import (
     JOB_STATUS_QUEUED,
     JOB_STATUS_RUNNING,
     JOB_STATUS_SUCCEEDED,
+    PAYLOAD_FIELD_STRATEGY_VERSION_ID,
     TERMINAL_JOB_STATUSES,
+    UNFINISHED_JOB_STATUSES,
 )
+from app.exceptions.job_already_live_error import JobAlreadyLiveError
 from app.exceptions.job_not_cancellable_error import JobNotCancellableError
 from app.exceptions.job_not_found_error import JobNotFoundError
+from app.exceptions.job_not_retryable_error import JobNotRetryableError
 from app.models.api.job_record import JobRecord
 from app.models.orm.job import Job
 from app.repositories.job_repository import JobRepository
@@ -49,6 +54,9 @@ CLAIM_STATEMENT = text(
     """
 )
 NO_PROGRESS = 0.0
+# What a retried job's attempt count goes back to, because a person asking for
+# one more attempt starts the counting again.
+FIRST_ATTEMPT = 0
 FULL_PROGRESS = 1.0
 
 
@@ -112,6 +120,87 @@ class PostgresJobRepository(JobRepository):
             statement = statement.where(Job.job_type == job_type)
         return statement
 
+    def list_unfinished_subject_ids(self, job_type: str, subject_ids: Sequence[int]) -> set[int]:
+        if not subject_ids:
+            return set()
+        statement = select(
+            Job.payload[PAYLOAD_FIELD_STRATEGY_VERSION_ID].astext.cast(BigInteger)
+        ).where(
+            Job.job_type == job_type,
+            Job.status.in_(UNFINISHED_JOB_STATUSES),
+            Job.payload[PAYLOAD_FIELD_STRATEGY_VERSION_ID].astext.cast(BigInteger).in_(subject_ids),
+        )
+        with self._session_factory() as session:
+            return {int(row[0]) for row in session.execute(statement).all()}
+
+    def count_unfinished(self, job_type: str) -> int:
+        statement = (
+            select(func.count())
+            .select_from(Job)
+            .where(Job.job_type == job_type, Job.status.in_(UNFINISHED_JOB_STATUSES))
+        )
+        with self._session_factory() as session:
+            return int(session.execute(statement).scalar_one())
+
+    def retry(self, job_id: int) -> None:
+        with self._session_factory() as session:
+            row = self._require(session, job_id)
+            if row.status != JOB_STATUS_FAILED:
+                raise JobNotRetryableError(details={"job_id": job_id, "status": row.status})
+            self._assert_key_is_free(session, row)
+            row.status = JOB_STATUS_QUEUED
+            row.error_code = None
+            row.error_message = None
+            row.worker_id = None
+            row.started_at = None
+            row.finished_at = None
+            row.heartbeat_at = None
+            row.progress = NO_PROGRESS
+            # Cleared, not kept: a job that was cancelled and then failed must
+            # not be cancelled again the moment it is claimed, and last
+            # attempt's counters beside a fresh queue position would read as
+            # this attempt's progress.
+            row.cancel_requested = False
+            row.progress_detail = None
+            # Reset, because the stale-release cap exists to stop a job that
+            # keeps crashing from cycling on its own. A person asking for one
+            # more attempt is not that, and a retried job at the cap would be
+            # abandoned on its first missed heartbeat.
+            row.attempt_count = FIRST_ATTEMPT
+            session.commit()
+
+    @staticmethod
+    def _assert_key_is_free(session: Session, row: Job) -> None:
+        """The unique index covers queued and running rows only, so a failed
+        job's key may have been reused by a live one. Requeueing this row
+        would then violate it at commit, which is a 500 for what is really a
+        conflict."""
+        if row.idempotency_key is None:
+            return
+        live = (
+            session.execute(
+                select(Job.id).where(
+                    Job.job_type == row.job_type,
+                    Job.idempotency_key == row.idempotency_key,
+                    Job.status.in_(UNFINISHED_JOB_STATUSES),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if any(candidate != row.id for candidate in live):
+            raise JobAlreadyLiveError(
+                details={"job_id": row.id, "idempotency_key": row.idempotency_key}
+            )
+
+    def delete_terminal(self) -> int:
+        with self._session_factory() as session:
+            deleted: CursorResult[Any] = session.execute(  # type: ignore[assignment]
+                delete(Job).where(Job.status.in_(TERMINAL_JOB_STATUSES))
+            )
+            session.commit()
+            return int(deleted.rowcount)
+
     def claim_next(self, worker_id: str, job_types: tuple[str, ...]) -> JobRecord | None:
         if not job_types:
             return None
@@ -130,9 +219,18 @@ class PostgresJobRepository(JobRepository):
                 return None
             return self._to_record(self._require(session, int(claimed_id)))
 
-    def update_progress(self, job_id: int, progress: float) -> None:
+    def update_progress(
+        self, job_id: int, progress: float, detail: dict[str, Any] | None = None
+    ) -> None:
+        """The detail travels with the fraction, because they describe the same
+        moment: writing them separately would let the screen read "trial 11 of
+        15" beside a fraction from a different trial (S-25.2 G-5). Omitted,
+        the stored detail is left as it was rather than cleared."""
         bounded = min(max(progress, NO_PROGRESS), FULL_PROGRESS)
-        self._apply(job_id, progress=bounded, heartbeat_at=datetime.now(UTC))
+        fields: dict[str, Any] = {"progress": bounded, "heartbeat_at": datetime.now(UTC)}
+        if detail is not None:
+            fields["progress_detail"] = detail
+        self._apply(job_id, **fields)
 
     def write_heartbeat(self, job_id: int) -> None:
         self._apply(job_id, heartbeat_at=datetime.now(UTC))
@@ -237,6 +335,7 @@ class PostgresJobRepository(JobRepository):
             status=row.status,
             payload=row.payload,
             progress=row.progress,
+            progress_detail=row.progress_detail,
             attempt_count=row.attempt_count,
             created_at=row.created_at,
             idempotency_key=row.idempotency_key,

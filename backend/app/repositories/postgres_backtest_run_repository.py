@@ -50,6 +50,7 @@ from app.models.api.trade_row import TradeRow
 from app.models.orm.backtest_equity_point import BacktestEquityPoint
 from app.models.orm.backtest_run import BacktestRun
 from app.models.orm.backtest_trade import BacktestTrade
+from app.models.orm.strategy import Strategy
 from app.models.orm.strategy_version import StrategyVersion
 from app.models.orm.symbol import Symbol
 from app.repositories.backtest_run_repository import BacktestRunRepository
@@ -89,11 +90,20 @@ _RUN_COLUMNS = (
     BacktestRun.position_sizer_key,
     BacktestRun.benchmark_policy_key,
     BacktestRun.seed,
+    BacktestRun.simulation_config,
     BacktestRun.metrics,
     BacktestRun.benchmark_metrics,
     BacktestRun.trade_count,
     BacktestRun.total_cost,
     BacktestRun.created_at,
+    # Denormalized onto every run row because the Runs list and the run header
+    # print the strategy's name, kind, version number and ticker, and reading
+    # them per row was four joins the caller had to make itself (S-25.2 G-3).
+    Strategy.id,
+    Strategy.name,
+    Strategy.kind,
+    StrategyVersion.version_number,
+    Symbol.symbol,
 )
 
 
@@ -135,6 +145,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
                 position_sizer_key=header.position_sizer_key,
                 benchmark_policy_key=header.benchmark_policy_key,
                 seed=header.seed,
+                simulation_config=header.simulation_config,
                 metrics=dict(outcome.metrics.values),
                 benchmark_metrics=dict(outcome.benchmark_metrics.values),
                 trade_count=outcome.trade_count,
@@ -153,7 +164,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
     # --- reads -------------------------------------------------------------
 
     def get(self, backtest_run_id: int) -> BacktestRunRow:
-        statement = select(*_RUN_COLUMNS).where(BacktestRun.id == backtest_run_id)
+        statement = self._run_select().where(BacktestRun.id == backtest_run_id)
         with self._session_factory() as session:
             row = session.execute(statement).one_or_none()
         if row is None:
@@ -166,7 +177,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
             value=BacktestRun.period,
         )
         statement = (
-            select(*_RUN_COLUMNS)
+            self._run_select()
             .where(BacktestRun.run_group_id == run_group_id)
             .order_by(period_order)
         )
@@ -175,7 +186,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
         return tuple(self._to_row(row) for row in rows)
 
     def get_many(self, backtest_run_ids: tuple[int, ...]) -> tuple[BacktestRunRow, ...]:
-        statement = select(*_RUN_COLUMNS).where(BacktestRun.id.in_(backtest_run_ids))
+        statement = self._run_select().where(BacktestRun.id.in_(backtest_run_ids))
         with self._session_factory() as session:
             rows = session.execute(statement).all()
         by_id = {row[0]: self._to_row(row) for row in rows}
@@ -193,7 +204,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
         order_by: str = RUN_SORT_KEY_CREATED_AT,
     ) -> tuple[BacktestRunRow, ...]:
         statement = (
-            self._filtered(select(*_RUN_COLUMNS), strategy_id, period)
+            self._filtered(self._run_select(), strategy_id, period)
             .order_by(desc(_SORT_COLUMNS[order_by]), desc(BacktestRun.id))
             .limit(limit)
             .offset(offset)
@@ -204,7 +215,11 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
 
     def count_runs(self, strategy_id: int | None = None, period: str | None = None) -> int:
         statement = self._filtered(
-            select(func.count()).select_from(BacktestRun), strategy_id, period
+            select(func.count())
+            .select_from(BacktestRun)
+            .join(StrategyVersion, StrategyVersion.id == BacktestRun.strategy_version_id),
+            strategy_id,
+            period,
         )
         with self._session_factory() as session:
             return int(session.execute(statement).scalar_one())
@@ -284,13 +299,27 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
             return int(session.execute(statement).scalar_one())
 
     @staticmethod
+    def _run_select() -> Select[*tuple[Any, ...]]:
+        """Every read of a run row joins its version, strategy and symbol:
+        the three are inner joins on foreign keys, so no run can be lost to
+        them, and one projection means the list and the detail can never
+        disagree about what a run is called."""
+        return (
+            select(*_RUN_COLUMNS)
+            .join(StrategyVersion, StrategyVersion.id == BacktestRun.strategy_version_id)
+            .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
+            .join(Symbol, Symbol.id == Strategy.symbol_id)
+        )
+
+    @staticmethod
     def _filtered(
         statement: Select[*tuple[Any, ...]], strategy_id: int | None, period: str | None
     ) -> Select[*tuple[Any, ...]]:
+        """Both callers join `strategy_versions` themselves, because a filter
+        that added the join would add it twice to the row select and a filter
+        that assumed it was there turned the count into a cross join."""
         if strategy_id is not None:
-            statement = statement.join(
-                StrategyVersion, StrategyVersion.id == BacktestRun.strategy_version_id
-            ).where(StrategyVersion.strategy_id == strategy_id)
+            statement = statement.where(StrategyVersion.strategy_id == strategy_id)
         if period is not None:
             statement = statement.where(BacktestRun.period == period)
         return statement
@@ -403,13 +432,24 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
             position_sizer_key,
             benchmark_policy_key,
             seed,
+            simulation_config,
             metrics,
             benchmark_metrics,
             trade_count,
             total_cost,
             created_at,
+            strategy_id,
+            strategy_name,
+            strategy_kind,
+            version_number,
+            symbol,
         ) = row
         return BacktestRunRow(
+            strategy_id=strategy_id,
+            strategy_name=strategy_name,
+            strategy_kind=strategy_kind,
+            version_number=version_number,
+            symbol=symbol,
             run_group_id=run_group_id,
             strategy_version_id=strategy_version_id,
             period=period,
@@ -428,6 +468,7 @@ class PostgresBacktestRunRepository(BacktestRunRepository):
             job_id=job_id,
             id=backtest_run_id,
             created_at=created_at,
+            simulation_config=simulation_config,
             metrics=metrics,
             benchmark_metrics=benchmark_metrics,
             trade_count=trade_count,
