@@ -203,6 +203,23 @@ data-driven region renders one of four states - loading, empty, error with its
 `error_code`, success - through a single `AsyncSection`, so a screen cannot
 forget one.
 
+### The ticker plot
+
+The plot stacks panes that share one time scale: candles and volume on top,
+then one pane per oscillator, the way a price terminal reads. Moving the
+pointer draws a crosshair through all of them at once, and each pane says what
+it is worth at that session in its own top-left corner - the price pane its
+open, high, low, close and volume, every other pane its indicator's value.
+
+This is the one screen that uses a charting library,
+[Lightweight Charts](https://github.com/tradingview/lightweight-charts)
+(Apache 2.0, about 60 kB gzipped). Candles, a volume histogram, resizable
+panes on a shared scale and a magnet crosshair are its subject rather than
+ours; an equity curve is a line, so the rest of the platform keeps the
+design's own inline SVG chart. A canvas has nothing a screen reader can walk,
+so the plot carries `role="img"` with a sentence and the same figures follow
+in a visually-hidden table - no chart here is chart-only.
+
 `src/types/api.ts` is generated from the backend's own OpenAPI document with
 `make api-types` (the API must be running). Nothing in `src/` hand-writes a
 response shape, so a field that changes server-side breaks the frontend build

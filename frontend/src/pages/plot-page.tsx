@@ -1,10 +1,12 @@
 /**
  * Ticker plot (s-plot, S-12.1, S-25.2 G-1 and G-2).
  *
- * One overlaid pane: price on the left axis, oscillators on the right. Every
- * layer draws the configuration the registry holds as active, and the caption
- * says what pressing Plot this span would download - the plan is read before
- * anything is fetched, so the cost is visible before it is paid.
+ * Stacked panes that share one time scale: candles and volume on top, every
+ * oscillator in a pane of its own, and a crosshair that reads all of them at
+ * the same session. Every layer draws the configuration the registry holds as
+ * active, and the caption says what pressing Plot this span would download -
+ * the plan is read before anything is fetched, so the cost is visible before
+ * it is paid.
  *
  * The plan is only asked for once the span is complete and ordered, because a
  * half-typed or reversed span is a refusal the server would have to make.
@@ -16,10 +18,9 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AsyncSection } from '@/components/async-section';
+import { CandleChart } from '@/components/candle-chart';
 import { EmptyState } from '@/components/empty-state';
-import { LineChart } from '@/components/line-chart';
 import { Panel } from '@/components/panel';
-import { PlotLegend } from '@/components/plot-legend';
 import { ScreenHead } from '@/components/screen-head';
 import { COPY } from '@/constants/copy';
 import { COPY_PLOT } from '@/constants/copy-plot';
@@ -29,7 +30,7 @@ import { PLOT_AXIS_PRICE } from '@/constants/plot';
 import { ROUTES } from '@/constants/routes';
 import { useBars } from '@/hooks/use-bars';
 import { useIndicators } from '@/hooks/use-indicators';
-import { usePlotSeries } from '@/hooks/use-plot-series';
+import { usePlotModel } from '@/hooks/use-plot-model';
 import {
   isSpanComplete,
   isoDaysAgo,
@@ -44,11 +45,6 @@ import type { BarFetchPlan, IndicatorRegistryEntry, Page } from '@/types/domain'
 
 const SYMBOL_PARAM = 'symbol';
 const DEFAULT_SPAN_DAYS = 365;
-
-const AXIS_LABELS = {
-  left: COPY.plot.priceAxis,
-  right: COPY.plot.oscillatorAxis,
-};
 
 interface PlotBodyProps {
   symbol: string;
@@ -81,7 +77,7 @@ const PlotBody = ({ symbol }: PlotBodyProps) => {
   const frame = useIndicatorFrame(drawn ?? pending, isFrameWanted);
 
   const layers: readonly IndicatorRegistryEntry[] = indicators.data?.items ?? [];
-  const plot = usePlotSeries(bars.data, frame.data, layers);
+  const plot = usePlotModel(bars.data, frame.data, layers);
   const indicatorCount = formatCount(plot.indicatorCount);
 
   const toggle = (configId: number) => {
@@ -172,11 +168,9 @@ const PlotBody = ({ symbol }: PlotBodyProps) => {
                   subtitle={COPY_PLOT.sessionCount(formatCount(data.dates.length))}
                 >
                   <div className="body">
-                    <LineChart
-                      dates={data.dates}
-                      series={plot.series}
-                      leftAxisLabel={AXIS_LABELS.left}
-                      rightAxisLabel={AXIS_LABELS.right}
+                    <CandleChart
+                      model={plot}
+                      priceTitle={COPY_PLOT.headTitle(symbol)}
                       ariaLabel={COPY_PLOT.chartAriaLabel(
                         symbol,
                         data.dates[0] ?? MISSING_VALUE,
@@ -184,7 +178,6 @@ const PlotBody = ({ symbol }: PlotBodyProps) => {
                         indicatorCount,
                       )}
                     />
-                    <PlotLegend series={plot.series} axisLabels={AXIS_LABELS} />
                   </div>
                 </Panel>
               )}

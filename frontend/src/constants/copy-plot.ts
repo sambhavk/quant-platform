@@ -23,12 +23,27 @@ export const COPY_PLOT = {
     lastDate: string,
     indicatorCount: string,
   ): string =>
-    `${symbol} close price from ${firstDate} to ${lastDate} with ${indicatorCount} indicator layers.`,
+    `${symbol} daily candles and volume from ${firstDate} to ${lastDate}, with ${indicatorCount} indicator layers in stacked panes. The same figures are in the table beside this chart.`,
   layersSubtitle: 'Tick one to draw it',
+  /**
+   * The crosshair readout's own labels. One letter each, as every price
+   * terminal writes them, because the row sits inside the pane and a word
+   * per figure would cover the candles it describes.
+   */
+  readout: {
+    open: 'O',
+    high: 'H',
+    low: 'L',
+    close: 'C',
+    volume: 'Vol',
+  },
+  volumeTitle: 'Volume',
+  sessionColumn: 'Session',
   layersEmpty: 'No indicator is registered yet, so there is nothing to overlay.',
+  /** Where ticking a layer draws it: over the candles, or in a pane of its own. */
   paneLabel: {
-    price: 'left',
-    oscillator: 'right',
+    price: 'on price',
+    oscillator: 'own pane',
   },
   planEmpty: 'No fetch plan has been read for this span yet.',
   planNothingToFetch: (sessions: string): string =>
