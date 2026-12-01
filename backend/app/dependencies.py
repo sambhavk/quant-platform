@@ -20,6 +20,7 @@ from app.constants.market import MAX_LISTING_LAG_ROWS
 from app.constants.simulation import (
     BENCHMARK_CAPITAL_FRACTION,
     EXECUTION_DELAY_DAYS,
+    PARAMETER_CAPITAL_FRACTION,
     RISK_FREE_RATE,
 )
 from app.domain.exchanges.builtin_exchanges import register_builtin_exchanges
@@ -60,6 +61,7 @@ from app.domain.strategies.condition_operator_registry import ConditionOperatorR
 from app.domain.strategies.rule_evaluator import RuleEvaluator
 from app.domain.strategies.strategy_kind_registry import StrategyKindRegistry
 from app.models.api.backtest_request import BacktestRequest
+from app.models.api.parameter_choice import ParameterChoice
 from app.repositories.backtest_run_repository import BacktestRunRepository
 from app.repositories.bar_repository import BarRepository
 from app.repositories.bar_repository_registry import BarRepositoryRegistry
@@ -313,7 +315,7 @@ def build_dependencies(settings: Settings, session_factory: sessionmaker[Session
     window_validator = WindowValidator(calendar_service, settings.purge_trading_days, bar_coverage)
     run_window_resolver = RunWindowResolver(window_validator, registries.strategy_kinds)
     period_set_planner = PeriodSetPlanner(
-        calendar_service, window_validator, settings.default_exchange_key
+        calendar_service, window_validator, bar_coverage, settings.default_exchange_key
     )
     strategy_factory = StrategyFactory(
         registries.strategy_kinds, RuleEvaluator(registries.operators)
@@ -507,19 +509,35 @@ def _search_service_factory(
     request's cost model: a trial is compared with other trials of the same
     search, and the comparison only has to be consistent, not identical to the
     eventual backtest's cost configuration.
+
+    `allow_short` is the exception, and it is the version's rather than a
+    default: the strategy being scored emits the positions its own
+    configuration allows, and a simulator that refuses them raises on every
+    trial instead of scoring any. It is the same value the orchestrator builds
+    a real run's simulator with.
     """
 
-    def build(objective_key: str) -> HyperparameterSearchService:
+    def build(objective_key: str, allow_short: bool) -> HyperparameterSearchService:
         scoring_request = BacktestRequest(
             strategy_version_id=0,
             start_date=EPOCH_PLACEHOLDER_START,
             end_date=EPOCH_PLACEHOLDER_END,
             starting_capital=settings.default_starting_capital,
             cost_model_key=settings.default_cost_model_key,
+            # The configured fraction, not the sizer's own default of the whole
+            # account: a position that spends every rupee cannot also pay the
+            # costs of buying it, so every trial's first order would be
+            # refused and the search would report no finite objective. The
+            # same reason the confirmation gate's follow-on run sets it.
+            position_sizer_parameters={
+                PARAMETER_CAPITAL_FRACTION: ParameterChoice(
+                    value=float(settings.default_capital_fraction)
+                )
+            },
             seed=0,
         )
         runner: PeriodRunner = period_runner_factory.create(
-            scoring_request, exchange, allow_short=False
+            scoring_request, exchange, allow_short=allow_short
         )
         return HyperparameterSearchService(
             strategy_read_repository=strategy_repository,

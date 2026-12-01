@@ -15,7 +15,10 @@ export const EXTRA_COPY = {
     chartSubtitleOrdinal: 'Session 1 of each run aligned at the left edge',
     chartSubtitleDate: 'Aligned on the calendar date',
     valueAxis: 'Portfolio value',
-    chartAriaIntro: 'One curve per run and one benchmark curve per run.',
+    benchmarkLabelControl: 'Buy and hold',
+    benchmarkShown: 'Drawn',
+    benchmarkHidden: 'Hidden',
+    chartAriaIntro: 'One curve per run, and one benchmark curve per distinct ticker and span.',
     seriesEndsAt: (label: string, lastValue: string): string => `${label} ends at ${lastValue}`,
     tableTitle: 'Metric by run',
     tableSubtitle: 'The best value in each row is emphasised',
@@ -29,6 +32,8 @@ export const EXTRA_COPY = {
      */
     benchmarkLabel: (runId: number, symbol: string): string =>
       `${COPY.run.benchmarkColumn} · #${String(runId)} ${symbol}`,
+    /** The same curve for every run in the comparison, so no run names it. */
+    benchmarkSharedLabel: (symbol: string): string => `${COPY.run.benchmarkColumn} · ${symbol}`,
     caption:
       'A run on another ticker or over another span is comparable on its risk-adjusted figures, not on its cumulative return. A shorter run simply ends earlier; the curve is not continued past its last session.',
     /**

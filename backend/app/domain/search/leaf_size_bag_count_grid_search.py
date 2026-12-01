@@ -17,16 +17,29 @@ from app.constants.search import (
     RANDOM_FOREST_LEAF_SIZE_CANDIDATES,
     RANDOM_FOREST_REPEAT_COUNT,
     SEARCH_KEY_LEAF_SIZE_BAG_COUNT_GRID,
+    SEARCH_LABEL_LEAF_SIZE_BAG_COUNT_GRID,
 )
+from app.domain.search.candidate_grid import CandidateGrid
+from app.domain.search.grid_hyperparameter_search import GridHyperparameterSearch
 from app.domain.search.hyperparameter_names import (
     HYPERPARAMETER_BAGS,
     HYPERPARAMETER_LEAF_SIZE,
 )
-from app.domain.search.hyperparameter_search import HyperparameterSearch
 from app.models.api.trial_result import TrialResult
 
 
-class LeafSizeBagCountGridSearch(HyperparameterSearch):
+class LeafSizeBagCountGridSearch(GridHyperparameterSearch):
+    @staticmethod
+    def default_candidate_grid() -> CandidateGrid:
+        """`leaf_size` first, which is both the order the trial table reads in
+        and the axis that varies fastest below."""
+        return CandidateGrid(
+            values={
+                HYPERPARAMETER_LEAF_SIZE: RANDOM_FOREST_LEAF_SIZE_CANDIDATES,
+                HYPERPARAMETER_BAGS: RANDOM_FOREST_BAG_COUNT_CANDIDATES,
+            }
+        )
+
     @property
     def learner_key(self) -> str:
         return LEARNER_KEY_RANDOM_FOREST
@@ -36,12 +49,16 @@ class LeafSizeBagCountGridSearch(HyperparameterSearch):
         return SEARCH_KEY_LEAF_SIZE_BAG_COUNT_GRID
 
     @property
+    def label(self) -> str:
+        return SEARCH_LABEL_LEAF_SIZE_BAG_COUNT_GRID
+
+    @property
     def repeat_count(self) -> int:
         return RANDOM_FOREST_REPEAT_COUNT
 
     def enumerate_candidates(self) -> Iterator[dict[str, int | float]]:
-        for bags in RANDOM_FOREST_BAG_COUNT_CANDIDATES:
-            for leaf_size in RANDOM_FOREST_LEAF_SIZE_CANDIDATES:
+        for bags in self.candidate_grid.values_for(HYPERPARAMETER_BAGS):
+            for leaf_size in self.candidate_grid.values_for(HYPERPARAMETER_LEAF_SIZE):
                 yield {HYPERPARAMETER_LEAF_SIZE: leaf_size, HYPERPARAMETER_BAGS: bags}
 
     def recommend(self, trials: tuple[TrialResult, ...]) -> TrialResult:

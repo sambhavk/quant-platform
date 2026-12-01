@@ -307,7 +307,11 @@ def test_an_ml_version_searches_fits_and_backtests_all_three_periods(
         dependencies, seeded_symbol, sessions, active_indicator_config_ids
     )
 
-    search = dependencies.search_service_factory("sharpe_ratio").run(
+    # The second argument is the version's own short policy, which is what the
+    # job handler reads off the version: the scoring simulator has to allow
+    # the positions the strategy is configured to take.
+    allow_short = dependencies.strategy_repository.get_version_view(version_id).allow_short
+    search = dependencies.search_service_factory("sharpe_ratio", allow_short).run(
         version_id, RecordingProgress(), SEED
     )
 

@@ -23,24 +23,26 @@ export const tabButtonId = (tabId: string): string => `${tabId}-tab`;
 export const tabPanelId = (tabId: string): string => `${tabId}-panel`;
 
 export const TabStrip = ({ tabs, activeId, onSelect, label }: TabStripProps) => (
-  <div className="tabs" role="tablist" aria-label={label}>
-    {tabs.map((tab) => (
-      <button
-        key={tab.id}
-        type="button"
-        className="tab"
-        role="tab"
-        id={tabButtonId(tab.id)}
-        aria-selected={tab.id === activeId}
-        aria-controls={tabPanelId(tab.id)}
-        {...(tab.badge === undefined ? {} : { 'aria-label': `${tab.label}, ${tab.badge}` })}
-        onClick={() => {
-          onSelect(tab.id);
-        }}
-      >
-        {tab.label}
-        {tab.badge === undefined ? null : <u>{tab.badge}</u>}
-      </button>
-    ))}
+  <div className="tabbar">
+    <div className="tabs" role="tablist" aria-label={label}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          className="tab"
+          role="tab"
+          id={tabButtonId(tab.id)}
+          aria-selected={tab.id === activeId}
+          aria-controls={tabPanelId(tab.id)}
+          {...(tab.badge === undefined ? {} : { 'aria-label': `${tab.label}, ${tab.badge}` })}
+          onClick={() => {
+            onSelect(tab.id);
+          }}
+        >
+          {tab.label}
+          {tab.badge === undefined ? null : <u>{tab.badge}</u>}
+        </button>
+      ))}
+    </div>
   </div>
 );

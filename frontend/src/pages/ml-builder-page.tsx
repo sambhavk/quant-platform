@@ -9,26 +9,36 @@
  * a search will be asked to score (R-9, S-25.2 G-5).
  */
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AsyncSection } from '@/components/async-section';
+import { CandidateGridEditor } from '@/components/candidate-grid-editor';
 import { CatalogSelect } from '@/components/catalog-select';
+import { CompareRunsLink } from '@/components/compare-runs-link';
 import { DataTable, type TableColumn } from '@/components/data-table';
+import { DatasetCoverageNote } from '@/components/dataset-coverage-note';
 import { ErrorState } from '@/components/error-state';
 import { IndicatorSelectionPanel } from '@/components/indicator-selection-panel';
 import { ModelInUsePanel } from '@/components/model-in-use-panel';
 import { ParameterControl } from '@/components/parameter-control';
 import { PeriodRibbon } from '@/components/period-ribbon';
 import { PeriodRunForm } from '@/components/period-run-form';
+import { SavedPeriodsPanel } from '@/components/saved-periods-panel';
 import { ScreenHead } from '@/components/screen-head';
+import { SearchHistoryTable } from '@/components/search-history-table';
+import { SearchMethodSelect } from '@/components/search-method-select';
 import { StrategyBasicsPanel } from '@/components/strategy-basics-panel';
 import { StrategyFlow, type FlowStep } from '@/components/strategy-flow';
 import { TabPane } from '@/components/tab-pane';
 import { TabStrip } from '@/components/tab-strip';
-import { TrialTable } from '@/components/trial-table';
+import { TrialsDialog } from '@/components/trials-dialog';
 import { COPY } from '@/constants/copy';
+import { COPY_BUILDER } from '@/constants/copy-builder';
 import { COPY_ML } from '@/constants/copy-ml';
 import {
   LEARNER_EXTRA_REQUIRES_DISCRETIZATION,
+  ML_TAB,
+  ML_TABS,
+  ML_TAB_PARAM,
   NO_ITEMS,
   SPLIT_KEYS,
   STRATEGY_KIND,
@@ -44,15 +54,21 @@ import { ROUTES, gatePath, mlBuilderPath, runPath } from '@/constants/routes';
 import { useCancelJobById } from '@/hooks/use-job-status';
 import { useCatalog } from '@/hooks/use-catalog';
 import { useIndicators } from '@/hooks/use-indicators';
+import { useCandidateGrid } from '@/hooks/use-candidate-grid';
 import {
   emptyMlDraft,
   isCustomSplit,
+  isMlDraftEdited,
   mlConfigOf,
   mlDraftFromVersion,
+  mlLearnerKeyOf,
   useMlDraft,
 } from '@/hooks/use-ml-draft';
+import { useRangeCoverage } from '@/hooks/use-range-coverage';
 import { isPeriodSetReady, usePeriodSet } from '@/hooks/use-period-set';
+import { useVersionPeriodSet } from '@/hooks/use-version-period-set';
 import { usePeriodRunForm, useTrainedModel } from '@/hooks/use-period-run-form';
+import { useSearchMethods } from '@/hooks/use-search-methods';
 import { useRuns } from '@/hooks/use-runs';
 import { useAddStrategyVersion, useCreateStrategy, useStrategy } from '@/hooks/use-strategies';
 import {
@@ -73,16 +89,12 @@ import type {
 } from '@/types/domain';
 import type { IndicatorSelection } from '@/types/strategy-config';
 
-const TAB_PERIODS = 'ml-periods';
-const TAB_DATA = 'ml-data';
-const TAB_LEARNER = 'ml-learner';
-const TAB_SEARCH = 'ml-search';
-const TAB_BACKTEST = 'ml-backtest';
-
 const FIRST_VERSION = 1;
 const NEXT = 1;
 const SCORED_NONE = 0;
+const SINGLE_FIT_PER_CANDIDATE = 1;
 const PERCENT_SCALE = 100;
+const PLAN_SKELETON_ROWS = 1;
 const WHOLE_PERCENT = 0;
 
 const runColumns: readonly TableColumn<RunSummary>[] = [
@@ -212,10 +224,19 @@ const lockedFlowStepsOf = (current: StrategyVersion | null): readonly FlowStep[]
 ];
 
 const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
-  const [activeTab, setActiveTab] = useState(TAB_PERIODS);
+  const [params] = useSearchParams();
+  const requestedTab = params.get(ML_TAB_PARAM);
+  /**
+   * The tab a link asked for, checked against the tabs that exist: a stale or
+   * hand-typed one opens the first tab rather than an empty tabset.
+   */
+  const [activeTab, setActiveTab] = useState<string>(
+    ML_TABS.find((tab) => tab === requestedTab) ?? ML_TAB.periods,
+  );
   const [loadedVersionId, setLoadedVersionId] = useState<number | null>(null);
   const [acceptedJobId, setAcceptedJobId] = useState<number | null>(null);
   const [searchJobId, setSearchJobId] = useState<number | null>(null);
+  const [pickedSearchId, setPickedSearchId] = useState<number | null>(null);
   const [searchKey, setSearchKey] = useState('');
   const [objectiveKey, setObjectiveKey] = useState('');
   const {
@@ -234,7 +255,14 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
   const labelBuilders = useCatalog('label-builders');
   const searches = useVersionSearches(current?.id ?? null);
   const newestSearchId = searches.data?.items[0]?.id ?? null;
-  const search = useSearch(newestSearchId);
+  /**
+   * The newest search is what the flow at the top of the screen describes -
+   * where this version has got to - while the one selected in the history is
+   * what the trials below show. They are the same query when nothing has been
+   * selected, which is the ordinary case.
+   */
+  const newestSearch = useSearch(newestSearchId);
+  const search = useSearch(pickedSearchId);
   const model = useTrainedModel(strategy.id, current?.id ?? null);
   const addVersion = useAddStrategyVersion();
   const startSearch = useStartSearch();
@@ -254,19 +282,61 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
     trainingEnd: draft.trainingEnd,
     validationEnd: draft.validationEnd,
   };
+  /**
+   * The saved version's family, which is what the Search tab offers methods
+   * for: a search request names one of that family's `search_key`s, and the
+   * family a version stores is not always the one the draft now holds.
+   */
+  const searchLearnerKey = current === null ? draft.learnerKey : mlLearnerKeyOf(current);
+  const searchMethods = useSearchMethods(searchLearnerKey);
+  const draftRange = {
+    symbol: span.symbol,
+    startDate: span.firstSession,
+    endDate: span.lastSession,
+  };
   const periodSet = usePeriodSet(span);
+  const periodCoverage = useRangeCoverage(draftRange);
   const planned: PeriodSet | null = periodSet.data ?? null;
-  const form = usePeriodRunForm(current, planned);
+  /**
+   * The saved version's own three periods, which is what the Backtest tab runs
+   * over. Not the preview above: that one is planned from the span being typed
+   * on the Periods tab, so a version opened for a backtest - nothing typed -
+   * would be offered training and validation and no test period at all, which
+   * is the one period a confirmed model exists to be measured on.
+   */
+  const versionPeriods = useVersionPeriodSet(
+    strategy.symbol,
+    current === null
+      ? null
+      : {
+          trainingStart: current.training_start,
+          trainingEnd: current.training_end,
+          validationEnd: current.validation_end,
+        },
+  );
+  const form = usePeriodRunForm(current, versionPeriods.planned);
 
   useEffect(() => {
     if (current !== null && current.id !== loadedVersionId) {
       resetTo(mlDraftFromVersion(current));
       setLoadedVersionId(current.id);
+      // A search belongs to one version, so a selection made against the last
+      // one would point the trials at a measurement of a different claim.
+      setPickedSearchId(null);
     }
   }, [current, loadedVersionId, resetTo]);
 
   const learnerEntry = (learners.data?.items ?? []).find(
     (entry) => entry.key === draft.learnerKey,
+  );
+  /**
+   * The family the grid is labelled from, which is the saved version's rather
+   * than the draft's: the candidate values belong to the method being run, and
+   * a draft edited to another family would label them from specs the method
+   * does not search.
+   */
+  const searchLearnerEntry = (learners.data?.items ?? []).find(
+    (entry) => entry.key === searchLearnerKey,
   );
   const labelEntry = (labelBuilders.data?.items ?? []).find(
     (entry) => entry.key === draft.labelBuilderKey,
@@ -274,7 +344,12 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
   const isDiscretized = learnerEntry?.extra[LEARNER_EXTRA_REQUIRES_DISCRETIZATION] === true;
   const nextVersionNumber = current === null ? FIRST_VERSION : current.version_number + NEXT;
   const searchDetail = search.data;
-  const isScoring = searchDetail !== undefined && isSearchScoring(searchDetail);
+  const newestDetail = newestSearch.data;
+  const isScoring = newestDetail !== undefined && isSearchScoring(newestDetail);
+  const isSelectedScoring = searchDetail !== undefined && isSearchScoring(searchDetail);
+  const isEdited = isMlDraftEdited(draft, current);
+  const selectedMethod = searchMethods.options.find((option) => option.searchKey === searchKey);
+  const grid = useCandidateGrid(selectedMethod);
   const confirmedTrial = searchDetail?.trials.find(
     (trial) => trial.id === model.data?.selected_trial_id,
   );
@@ -310,6 +385,7 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
         versionId: current.id,
         ...(objectiveKey === '' ? {} : { objectiveKey }),
         ...(searchKey === '' ? {} : { searchKey }),
+        ...(grid.body === undefined ? {} : { candidateGrid: grid.body }),
       },
       {
         onSuccess: (accepted) => {
@@ -335,19 +411,19 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
           onRetry={() => void runs.refetch()}
         >
           {(page) => (
-            <DataTable
-              columns={runColumns}
-              rows={page.items}
-              rowKey={(row) => String(row.id)}
-              caption={COPY_ML.runs.caption}
-            />
+            <>
+              <DataTable
+                columns={runColumns}
+                rows={page.items}
+                rowKey={(row) => String(row.id)}
+                caption={COPY_ML.runs.caption}
+              />
+              <div className="row">
+                <CompareRunsLink runs={page.items} label={COPY_ML.runs.compare} />
+              </div>
+            </>
           )}
         </AsyncSection>
-      </div>
-      <div className="row">
-        <Link className="btn" to={ROUTES.compare}>
-          {COPY_ML.runs.compare}
-        </Link>
       </div>
     </>
   );
@@ -365,18 +441,19 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
             <button
               type="button"
               className="btn"
+              disabled={!isEdited}
               onClick={() => {
                 resetTo(current === null ? emptyMlDraft() : mlDraftFromVersion(current));
               }}
             >
               {current === null
-                ? COPY_ML.newVersionFromNothing
-                : COPY_ML.newVersionFrom(current.version_number)}
+                ? COPY_ML.revertNothing
+                : COPY_ML.revertTo(current.version_number)}
             </button>
             <button
               type="button"
               className="btn primary"
-              disabled={addVersion.isPending || draft.learnerKey === ''}
+              disabled={addVersion.isPending || draft.learnerKey === '' || !isEdited}
               onClick={onSave}
             >
               {COPY_ML.saveAs(nextVersionNumber)}
@@ -385,23 +462,29 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
         }
       />
 
-      <StrategyFlow steps={flowStepsOf(current, searchDetail, model.data)} />
+      <p className="hint">
+        {current === null
+          ? COPY_ML.revertHintNothing
+          : COPY_ML.revertHint(current.version_number)}
+      </p>
+
+      <StrategyFlow steps={flowStepsOf(current, newestDetail, model.data)} />
 
       {addVersion.error === null ? null : <ErrorState error={addVersion.error} />}
 
       <div className="tabset">
         <TabStrip
           tabs={[
-            { id: TAB_PERIODS, label: COPY_ML.tabPeriods },
-            { id: TAB_DATA, label: COPY_ML.tabData },
-            { id: TAB_LEARNER, label: COPY_ML.tabLearner },
+            { id: ML_TAB.periods, label: COPY_ML.tabPeriods },
+            { id: ML_TAB.data, label: COPY_ML.tabData },
+            { id: ML_TAB.learner, label: COPY_ML.tabLearner },
             {
-              id: TAB_SEARCH,
+              id: ML_TAB.search,
               label: COPY_ML.tabSearch,
               badge: formatCount(searches.data?.total),
             },
             {
-              id: TAB_BACKTEST,
+              id: ML_TAB.backtest,
               label: COPY_ML.tabBacktest,
               badge: formatCount(runs.data?.total),
             },
@@ -411,7 +494,11 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
           label={COPY_ML.tabsLabel}
         />
 
-        <TabPane tabId={TAB_PERIODS} activeId={activeTab}>
+        <TabPane tabId={ML_TAB.periods} activeId={activeTab}>
+          {current === null ? null : (
+            <SavedPeriodsPanel version={current} planned={versionPeriods.planned} />
+          )}
+
           <div className="panel">
             <header>
               <h2>{COPY_ML.periods.title}</h2>
@@ -421,15 +508,28 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
               {strategy.symbol === null || strategy.symbol === undefined ? (
                 <p className="note warnnote">{COPY_ML.periods.needsSymbol}</p>
               ) : isPeriodSetReady(span) ? (
-                <AsyncSection
-                  isPending={periodSet.isPending}
-                  error={periodSet.error}
-                  data={periodSet.data}
-                  emptyMessage={COPY_ML.periods.empty}
-                  onRetry={() => void periodSet.refetch()}
-                >
-                  {(plan) => <PeriodRibbon periodSet={plan} />}
-                </AsyncSection>
+                <>
+                  <AsyncSection
+                    isPending={periodSet.isPending}
+                    error={periodSet.error}
+                    data={periodSet.data}
+                    emptyMessage={COPY_ML.periods.empty}
+                    onRetry={() => void periodSet.refetch()}
+                  >
+                    {(plan) => <PeriodRibbon periodSet={plan} />}
+                  </AsyncSection>
+                  <p className="hint">{COPY_ML.periods.datasetTitle}</p>
+                  <AsyncSection
+                    isPending={periodCoverage.isPending}
+                    error={periodCoverage.error}
+                    data={periodCoverage.data}
+                    emptyMessage={COPY_BUILDER.run.planUnknown}
+                    onRetry={() => void periodCoverage.refetch()}
+                    skeletonRows={PLAN_SKELETON_ROWS}
+                  >
+                    {(ready) => <DatasetCoverageNote plan={ready} />}
+                  </AsyncSection>
+                </>
               ) : (
                 <p className="note">{COPY_ML.periods.needsRange}</p>
               )}
@@ -508,7 +608,7 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
           </div>
         </TabPane>
 
-        <TabPane tabId={TAB_DATA} activeId={activeTab}>
+        <TabPane tabId={ML_TAB.data} activeId={activeTab}>
           <div className="cols two">
             <div className="stack">
               <AsyncSection
@@ -616,7 +716,7 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
           </div>
         </TabPane>
 
-        <TabPane tabId={TAB_LEARNER} activeId={activeTab}>
+        <TabPane tabId={ML_TAB.learner} activeId={activeTab}>
           <div className="cols two">
             <div className="panel">
               <header>
@@ -692,30 +792,33 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
           </div>
         </TabPane>
 
-        <TabPane tabId={TAB_SEARCH} activeId={activeTab}>
+        <TabPane tabId={ML_TAB.search} activeId={activeTab}>
           <div className="panel">
             <header>
               <h2>
-                {searchDetail === undefined
+                {newestDetail === undefined
                   ? COPY_ML.search.newTitle
-                  : COPY_ML.search.title(searchDetail.id)}
+                  : COPY_ML.search.title(newestDetail.id)}
               </h2>
               <p>
-                {searchDetail === undefined
+                {newestDetail === undefined
                   ? COPY_ML.search.newSubtitle
                   : COPY_ML.search.subtitle(
-                      searchDetail.learner_key,
-                      searchDetail.objective_key,
+                      newestDetail.learner_key,
+                      newestDetail.objective_key,
                     )}
               </p>
             </header>
             <div className="body">
               <div className="row">
-                <CatalogSelect
-                  catalog="search-methods"
+                <SearchMethodSelect
+                  options={searchMethods.options}
                   value={searchKey}
                   onChange={setSearchKey}
                   label={COPY_ML.search.methodLabel}
+                  isPending={searchMethods.isPending}
+                  error={searchMethods.error}
+                  onRetry={searchMethods.refetch}
                 />
                 <CatalogSelect
                   catalog="metrics"
@@ -725,26 +828,21 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
                 />
               </div>
 
-              {searchDetail === undefined ? null : (
-                <dl className="readout">
-                  <div>
-                    <dt>{COPY_ML.search.trialsReadout}</dt>
-                    <dd>{formatCount(searchDetail.candidate_count)}</dd>
-                  </div>
-                  <div>
-                    <dt>{COPY_ML.search.repeatsReadout}</dt>
-                    <dd>{formatCount(searchDetail.repeat_count)}</dd>
-                  </div>
-                  <div>
-                    <dt>{COPY_ML.search.fitsReadout}</dt>
-                    <dd>
-                      {formatCount(searchDetail.candidate_count * searchDetail.repeat_count)}
-                    </dd>
-                  </div>
-                </dl>
+              {grid.fields.length === NO_ITEMS ? (
+                <p className="note">{COPY_ML.grid.none}</p>
+              ) : (
+                <CandidateGridEditor
+                  fields={grid.fields}
+                  specs={searchLearnerEntry?.parameters ?? []}
+                  repeatCount={selectedMethod?.repeatCount ?? SINGLE_FIT_PER_CANDIDATE}
+                  candidateCount={grid.candidateCount}
+                  isEdited={grid.isEdited}
+                  onChange={grid.setField}
+                  onReset={grid.resetToDefaults}
+                />
               )}
 
-              {searchDetail === undefined ? null : (
+              {newestDetail === undefined ? null : (
                 <div className="row">
                   <span className={isScoring ? 'chip run' : 'chip ok'}>
                     {isScoring ? <i className="dot" aria-hidden="true" /> : null}
@@ -753,20 +851,20 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
                   <span
                     className="prog"
                     role="progressbar"
-                    aria-valuenow={scoredCount(searchDetail)}
+                    aria-valuenow={scoredCount(newestDetail)}
                     aria-valuemin={SCORED_NONE}
-                    aria-valuemax={searchDetail.candidate_count}
+                    aria-valuemax={newestDetail.candidate_count}
                     aria-label={COPY_ML.search.progressLabel(
-                      scoredCount(searchDetail),
-                      searchDetail.candidate_count,
+                      scoredCount(newestDetail),
+                      newestDetail.candidate_count,
                     )}
                   >
-                    <i style={{ width: scoredWidth(searchDetail) }} />
+                    <i style={{ width: scoredWidth(newestDetail) }} />
                   </span>
                   <span className="num">
                     {COPY_ML.search.progressCounts(
-                      scoredCount(searchDetail),
-                      searchDetail.candidate_count,
+                      scoredCount(newestDetail),
+                      newestDetail.candidate_count,
                     )}
                   </span>
                   {isScoring && searchJobId !== null ? (
@@ -788,7 +886,7 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={current === null || startSearch.isPending}
+                  disabled={current === null || startSearch.isPending || !grid.isValid}
                   onClick={onStartSearch}
                 >
                   {startSearch.isPending ? COPY_ML.search.starting : COPY_ML.search.start}
@@ -808,55 +906,46 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
 
           <div className="panel">
             <header>
-              <h2>{COPY_ML.trials.title}</h2>
-              <p>{COPY_ML.trials.subtitle}</p>
+              <h2>{COPY_ML.history.title}</h2>
+              <p>{COPY_ML.history.subtitle}</p>
             </header>
-            {newestSearchId === null ? (
-              <div className="body">
-                <p className="note">{COPY_ML.search.empty}</p>
-              </div>
-            ) : (
-              <AsyncSection
-                isPending={search.isPending}
-                error={search.error}
-                data={searchDetail}
-                isEmpty={(detail) =>
-                  detail.trials.length === NO_ITEMS && detail.candidate_count === NO_ITEMS
-                }
-                emptyMessage={COPY_ML.trials.empty}
-                onRetry={() => void search.refetch()}
-              >
-                {(detail) => (
-                  <TrialTable
-                    trials={detail.trials}
-                    candidateCount={detail.candidate_count}
-                    standardErrorMultiple={detail.standard_error_multiple}
-                  />
-                )}
-              </AsyncSection>
-            )}
+            <AsyncSection
+              isPending={searches.isPending}
+              error={searches.error}
+              data={searches.data}
+              isEmpty={(page) => page.items.length === NO_ITEMS}
+              emptyMessage={COPY_ML.history.empty}
+              onRetry={() => void searches.refetch()}
+            >
+              {(page) => (
+                <SearchHistoryTable
+                  searches={page.items}
+                  selectedId={pickedSearchId}
+                  onSelect={setPickedSearchId}
+                />
+              )}
+            </AsyncSection>
           </div>
 
-          <div className="row">
-            {newestSearchId !== null && !isScoring ? (
-              <Link className="btn primary" to={gatePath(strategy.id, newestSearchId)}>
-                {COPY_ML.search.confirm}
-              </Link>
-            ) : (
-              <button type="button" className="btn primary" disabled>
-                {COPY_ML.search.confirm}
-              </button>
-            )}
-            <span className="hint">
-              {newestSearchId !== null && !isScoring
-                ? COPY_ML.search.confirmHint
-                : COPY_ML.search.confirmBlockedHint}
-            </span>
-          </div>
           <p className="note">{COPY_ML.search.jobsNote}</p>
+
+          {pickedSearchId === null ? null : (
+            <TrialsDialog
+              searchRunId={pickedSearchId}
+              detail={searchDetail}
+              isPending={search.isPending}
+              error={search.error}
+              isScoring={isSelectedScoring}
+              confirmPath={gatePath(strategy.id, pickedSearchId)}
+              onRetry={() => void search.refetch()}
+              onClose={() => {
+                setPickedSearchId(null);
+              }}
+            />
+          )}
         </TabPane>
 
-        <TabPane tabId={TAB_BACKTEST} activeId={activeTab}>
+        <TabPane tabId={ML_TAB.backtest} activeId={activeTab}>
           {current === null || model.isMissing ? (
             <div className="panel locked">
               <header>
@@ -884,7 +973,7 @@ const MlBuilder = ({ strategy }: { strategy: StrategyDetail }) => {
                       type="button"
                       className="btn sm primary"
                       onClick={() => {
-                        setActiveTab(TAB_SEARCH);
+                        setActiveTab(ML_TAB.search);
                       }}
                     >
                       {COPY_ML.search.startFor(current.version_number)}

@@ -77,9 +77,5 @@ export const PeriodRibbon = ({ periodSet }: PeriodRibbonProps) => (
         {COPY_ML.periods.purgeLegend(periodSet.purge_trading_days)}
       </span>
     </div>
-
-    <p className="note">
-      {COPY_ML.periods.note(formatCount(periodSet.session_count), periodSet.symbol)}
-    </p>
   </div>
 );

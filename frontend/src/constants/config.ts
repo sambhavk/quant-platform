@@ -54,6 +54,9 @@ export const TERMINAL_JOB_STATUSES = [
 /** The maximum runs the Compare screen will put on one axis (S-12.8). */
 export const MAX_COMPARISON_RUNS = 4;
 
+/** One curve is not a comparison, so Compare asks for two before it plots. */
+export const MIN_COMPARISON_RUNS = 2;
+
 /** The two kinds a strategy can be, mirroring the backend's set. */
 export const STRATEGY_KIND = {
   manual: 'manual',
@@ -76,6 +79,33 @@ export const PARAMETER_STEP_FLOAT = 0.1;
 
 /** Rows beyond which a two-parameter search also draws a heatmap (S-12.9). */
 export const TRIAL_TABLE_HEATMAP_THRESHOLD = 8;
+
+/**
+ * The ML builder's tabs.
+ *
+ * Here rather than in the screen that draws them, because a link from
+ * elsewhere has to be able to name one: leaving the gate returns to the Search
+ * tab, which is the tab the search was started from, and a route cannot carry
+ * a constant that lives inside a component.
+ */
+export const ML_TAB = {
+  periods: 'ml-periods',
+  data: 'ml-data',
+  learner: 'ml-learner',
+  search: 'ml-search',
+  backtest: 'ml-backtest',
+} as const;
+
+export const ML_TABS = [
+  ML_TAB.periods,
+  ML_TAB.data,
+  ML_TAB.learner,
+  ML_TAB.search,
+  ML_TAB.backtest,
+] as const;
+
+/** Which tab a link to the builder opens on. */
+export const ML_TAB_PARAM = 'tab';
 
 /**
  * The split presets the Periods tab offers, mirroring the backend's own

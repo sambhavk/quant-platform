@@ -1057,6 +1057,39 @@ td a {
   font-size: 12px;
   color: var(--muted);
 }
+/* ---- modal ----
+   The gate card, lifted out of the page. `.gatewrap` is a panel on the gate
+   screen, where confirming IS the screen; a dialog opened from a list has to
+   cover what it was opened from, or it reads as one more panel below it. */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px 16px;
+  overflow: auto;
+  background: rgba(14, 18, 16, 0.64);
+}
+.modal .gate {
+  max-width: 920px;
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+}
+.modal .gate .body {
+  overflow: auto;
+}
+/* A dialog that only reads something is not the sealed write: the gate's own
+   header tint means irreversible, so a plain one does not borrow it. */
+.gate.plain {
+  border-color: var(--rule);
+}
+.gate.plain > header {
+  background: var(--raised);
+}
+
 .cands {
   display: flex;
   flex-direction: column;

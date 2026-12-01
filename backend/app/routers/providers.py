@@ -45,6 +45,7 @@ from app.services.artifact_store_service import ArtifactStoreService
 from app.services.bar_coverage import BarCoverage
 from app.services.bar_fetch_planner import BarFetchPlanner
 from app.services.bar_storage_service import BarStorageService
+from app.services.candidate_grid_validator import CandidateGridValidator
 from app.services.catalog_serializer import CatalogSerializer
 from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.indicator_service import IndicatorService
@@ -261,6 +262,14 @@ def get_registry_consistency_checker(
 
 def get_catalog_serializer() -> CatalogSerializer:
     return CatalogSerializer()
+
+
+def get_candidate_grid_validator(container: InjectedContainer) -> CandidateGridValidator:
+    """Built from the registries for the same reason the learner parameter
+    resolver below is: it is a rule about what the registries hold, and it has
+    no state of its own to keep between requests."""
+    registries = container.registries
+    return CandidateGridValidator(registries.searches, registries.learners)
 
 
 def get_learner_parameter_resolver(container: InjectedContainer) -> ParameterResolver:

@@ -12,8 +12,17 @@ import { RUN_PERIOD } from './copy-runs';
 export const COPY_ML = {
   crumb: 'Strategies',
   lead: 'ML model strategy. A version is only runnable once a model has been confirmed for it, because confirming is what picks the model and unseals the test period. Editing any field below starts a new version, which has to be searched and confirmed on its own.',
-  newVersionFrom: (versionNumber: number) => `New version from v${String(versionNumber)}`,
-  newVersionFromNothing: 'Start a version',
+  /**
+   * What this button does is undo, and nothing more: the draft opens as a copy
+   * of the saved version already, so the only thing it can offer is to put the
+   * edits back. Saving is what makes the next version, which is the button
+   * beside it.
+   */
+  revertTo: (versionNumber: number) => `Discard edits, back to v${String(versionNumber)}`,
+  revertNothing: 'Clear this draft',
+  revertHint: (versionNumber: number) =>
+    `The fields below are a draft of the next version, started from v${String(versionNumber)}. Editing them changes nothing until you save.`,
+  revertHintNothing: 'Nothing is saved yet, so the fields below are a draft of v1.',
   saveAs: (versionNumber: number) => `Save as v${String(versionNumber)}`,
   saveFirst: 'Save the strategy before building a model on it.',
   tabsLabel: 'Strategy sections',
@@ -64,8 +73,56 @@ export const COPY_ML = {
     testLegend: 'sealed until you confirm a model',
     purgeLegend: (sessions: number) => `${String(sessions)} sessions dropped at each boundary`,
     bandLabel: (name: string, sessions: string) => `${name} · ${sessions} sessions`,
-    note: (sessions: string, symbol: string) =>
-      `All ${sessions} sessions in this range are held for ${symbol}. The counts and the purge gaps are the server's own, read back from the session calendar.`,
+    datasetTitle: 'Dataset size',
+  },
+
+  saved: {
+    title: (versionNumber: number) => `v${String(versionNumber)} · periods as saved`,
+    subtitle: 'what this version was configured with',
+    range: (startDate: string, endDate: string) => `${startDate} → ${endDate}`,
+    sessions: (sessions: string) => `${sessions} sessions`,
+    testSealed: 'named at run time',
+    note: 'These are the dates this version stores, and what a search of it is fitted and scored on. A version stores no test window — that period belongs to the run that reads it, which is why confirming a model is what unseals it. Name a last session below to redraw the whole split to scale.',
+  },
+
+  grid: {
+    title: 'Candidate values',
+    subtitle: 'the lists this method builds its grid from',
+    valuesHint: 'comma separated',
+    boundsHint: (minimum: number, maximum: number) =>
+      `between ${String(minimum)} and ${String(maximum)}`,
+    valueCount: (count: string, bounds: string) => `${count} values · ${bounds}`,
+    invalid: 'Numbers separated by commas, and at least one of them.',
+    /** The cost of the grid as the equation it is: the fits are what cost time. */
+    cost: (candidates: string, repeats: string) =>
+      `${candidates} candidates × ${repeats} repeats each =`,
+    fits: (fits: string) => `${fits} model fits`,
+    reset: 'Back to the defaults',
+    note: 'Every combination is fitted, so the grid grows by multiplication. A grid larger than one search can fit is refused when you start it.',
+    none: 'This method varies nothing. It fits the values the learner already holds, once.',
+  },
+
+  history: {
+    title: 'Searches of this version',
+    subtitle: 'newest first — open one to read its trials',
+    empty: 'No search for this version yet.',
+    caption:
+      'A search is never rewritten, so an old row still means what it meant when it ran.',
+    selectLabel: (searchRunId: number) => `Search ${String(searchRunId)}`,
+    columns: {
+      search: 'Search',
+      method: 'Method',
+      objective: 'Scored on',
+      candidates: 'Candidates',
+      best: 'Best score',
+      state: 'State',
+      started: 'Started',
+    },
+    state: {
+      scored: 'scored',
+      abandoned: 'stopped early',
+      nothingScored: 'nothing scored',
+    },
   },
 
   features: {
@@ -119,9 +176,6 @@ export const COPY_ML = {
     startFor: (versionNumber: number) => `Start a search for v${String(versionNumber)}`,
     starting: 'Queueing…',
     needsVersion: 'Save a version before searching it.',
-    trialsReadout: 'Trials',
-    repeatsReadout: 'Repeats each',
-    fitsReadout: 'Fits to run',
     running: 'running',
     scored: 'scored',
     progressLabel: (done: number, total: number) => `Trial ${String(done)} of ${String(total)}`,
@@ -132,20 +186,27 @@ export const COPY_ML = {
       'A search started from this screen can be cancelled here; one started elsewhere is cancelled on the Jobs screen.',
     note: 'Every trial is fitted on the same features and the same bin edges, fitted on training rows only. Cancelling keeps the trials already scored.',
     empty: 'No search for this version yet.',
+    selected: (searchRunId: number) => `Trials of search ${String(searchRunId)}`,
     confirm: 'Confirm a model',
     confirmHint:
       'Enabled once every trial has a score. This is the step that gives the version a model and unseals its test period.',
+    confirmSelectedHint: (searchRunId: number) =>
+      `Confirms a candidate of search ${String(searchRunId)}, the one selected above.`,
     confirmBlockedHint: 'Every trial needs a score before one of them can be confirmed.',
     jobsNote:
-      'Searches for every strategy are listed together on the Jobs screen, which is where you watch a long one. The trials themselves belong to the version that asked for them, so they live here.',
+      'A long search is watched on the Jobs screen, where every strategy\u2019s searches are listed together.',
   },
 
   trials: {
     title: 'Trials',
     subtitle: 'Mean of the repeats, best first',
     empty: 'No trial scored yet.',
-    caption:
-      'A trial names the hyperparameters it was fitted with, the mean of its repeats and the standard error of that mean.',
+    dialogSubtitle: (searchKey: string, objectiveKey: string) =>
+      `${searchKey} · scored on ${objectiveKey}`,
+    confirmLead:
+      'Confirming one of these gives the version its model and unseals the test period.',
+    close: 'Close',
+    caption: 'The mean of the repeats, with the standard error of that mean beside it.',
     columns: {
       trial: '#',
       score: 'Validation score',

@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from app.constants.learners import LEARNER_KEY_LINEAR_REGRESSION
-from app.constants.search import SEARCH_KEY_NONE
+from app.constants.search import SEARCH_KEY_NONE, SEARCH_LABEL_NONE
 from app.domain.search.hyperparameter_search import HyperparameterSearch
 from app.models.api.trial_result import TrialResult
 
@@ -42,6 +42,10 @@ class NoSearchRequired(HyperparameterSearch):
     @property
     def search_key(self) -> str:
         return SEARCH_KEY_NONE
+
+    @property
+    def label(self) -> str:
+        return SEARCH_LABEL_NONE
 
     @property
     def repeat_count(self) -> int:

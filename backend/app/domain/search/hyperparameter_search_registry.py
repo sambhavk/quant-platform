@@ -48,6 +48,30 @@ class HyperparameterSearchRegistry:
             )
         return alternative
 
+    def methods_for(self, learner_key: str) -> tuple[HyperparameterSearch, ...]:
+        """Every method this family offers, its own first.
+
+        What the Search tab's Method list is: a family's default plus the
+        alternatives registered for it, which is the one place that knows both
+        halves. Without it a screen would have to name the opt-out itself, and
+        a family that registered a second real method would never be offered
+        it (S-25.2 G-5, R-18).
+        """
+        alternatives = tuple(
+            search for (family, _), search in self._alternatives.items() if family == learner_key
+        )
+        return (self.get(learner_key), *alternatives)
+
+    def all_methods(self) -> tuple[HyperparameterSearch, ...]:
+        """Every registered method, defaults and alternatives alike.
+
+        The key space a stored `search_key` is checked against: a search run
+        that opted out holds `none`, which is an alternative and therefore
+        absent from `all()`. Reading `all()` there would report every opted-out
+        run as an unknown key (S-25.2 G-6).
+        """
+        return (*self._searches.values(), *self._alternatives.values())
+
     def all(self) -> tuple[HyperparameterSearch, ...]:
         """One member per family: the registry's key space is `learner_key`,
         which is what the catalog lists and what the consistency checker

@@ -25,18 +25,34 @@ from app.constants.search import (
     Q_LEARNING_RAR_DECAY_CANDIDATES,
     Q_LEARNING_REPEAT_COUNT,
     SEARCH_KEY_Q_LEARNING_SCHEDULE,
+    SEARCH_LABEL_Q_LEARNING_SCHEDULE,
 )
+from app.domain.search.candidate_grid import CandidateGrid
+from app.domain.search.grid_hyperparameter_search import GridHyperparameterSearch
 from app.domain.search.hyperparameter_names import (
     HYPERPARAMETER_ALPHA,
     HYPERPARAMETER_DYNA,
     HYPERPARAMETER_GAMMA,
     HYPERPARAMETER_RANDOM_ACTION_DECAY_RATE,
 )
-from app.domain.search.hyperparameter_search import HyperparameterSearch
 from app.models.api.trial_result import TrialResult
 
 
-class QLearningScheduleSearch(HyperparameterSearch):
+class QLearningScheduleSearch(GridHyperparameterSearch):
+    @staticmethod
+    def default_candidate_grid() -> CandidateGrid:
+        """`dyna` last, because it is the axis the enumeration below varies
+        slowest: every replay-free combination is scored before any replay
+        combination, whatever values the caller names."""
+        return CandidateGrid(
+            values={
+                HYPERPARAMETER_ALPHA: Q_LEARNING_ALPHA_CANDIDATES,
+                HYPERPARAMETER_GAMMA: Q_LEARNING_GAMMA_CANDIDATES,
+                HYPERPARAMETER_RANDOM_ACTION_DECAY_RATE: Q_LEARNING_RAR_DECAY_CANDIDATES,
+                HYPERPARAMETER_DYNA: Q_LEARNING_DYNA_CANDIDATES,
+            }
+        )
+
     @property
     def learner_key(self) -> str:
         return LEARNER_KEY_Q_LEARNING
@@ -44,6 +60,10 @@ class QLearningScheduleSearch(HyperparameterSearch):
     @property
     def search_key(self) -> str:
         return SEARCH_KEY_Q_LEARNING_SCHEDULE
+
+    @property
+    def label(self) -> str:
+        return SEARCH_LABEL_Q_LEARNING_SCHEDULE
 
     @property
     def repeat_count(self) -> int:
@@ -55,11 +75,12 @@ class QLearningScheduleSearch(HyperparameterSearch):
         return Q_LEARNING_EPOCH_BUDGET
 
     def enumerate_candidates(self) -> Iterator[dict[str, int | float]]:
+        grid = self.candidate_grid
         for dyna, alpha, gamma, decay_rate in product(
-            Q_LEARNING_DYNA_CANDIDATES,
-            Q_LEARNING_ALPHA_CANDIDATES,
-            Q_LEARNING_GAMMA_CANDIDATES,
-            Q_LEARNING_RAR_DECAY_CANDIDATES,
+            grid.values_for(HYPERPARAMETER_DYNA),
+            grid.values_for(HYPERPARAMETER_ALPHA),
+            grid.values_for(HYPERPARAMETER_GAMMA),
+            grid.values_for(HYPERPARAMETER_RANDOM_ACTION_DECAY_RATE),
         ):
             yield {
                 HYPERPARAMETER_ALPHA: alpha,

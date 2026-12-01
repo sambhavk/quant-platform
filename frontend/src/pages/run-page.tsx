@@ -29,7 +29,7 @@ import { TabStrip, type TabDefinition } from '@/components/tab-strip';
 import { FIRST_PAGE_OFFSET, NO_ITEMS } from '@/constants/config';
 import { COPY } from '@/constants/copy';
 import { COPY_RUNS, TRADE_SIDE } from '@/constants/copy-runs';
-import { MISSING_VALUE, formatCount } from '@/constants/formats';
+import { MISSING_VALUE, formatCount, formatMoney, formatRatio } from '@/constants/formats';
 import { formatWireDecimal } from '@/constants/wire-decimals';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -184,6 +184,8 @@ const RunDetailBody = ({ run }: RunDetailBodyProps) => {
                     data.dates[0] ?? MISSING_VALUE,
                     data.dates[data.dates.length - 1] ?? MISSING_VALUE,
                   )}
+                  formatLeftValue={formatMoney}
+                  formatRightValue={formatRatio}
                 />
                 <PlotLegend series={equitySeriesOf(data)} />
                 <p className="hint">

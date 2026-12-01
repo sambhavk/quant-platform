@@ -15,9 +15,14 @@ cannot drift from what `WindowValidator.sessions_after` will measure.
 
 The counts are sessions, not bars, so they are the same whatever timeframe the
 caller names: the timeframe is carried through to the response only so the
-screen can label what it drew. The symbol is carried through the same way and
-is not looked up: the split is a property of the exchange's calendar, so a
-preview is the same answer for every ticker on that venue.
+screen can label what it drew. The split itself is a property of the
+exchange's calendar, so a preview is the same answer for every ticker on that
+venue - but the symbol is not merely decorative: the span is made covered
+before it is planned, so naming a year nobody has opened yet is a fetch rather
+than a refusal (R-12 traded away, as everywhere else that reads through
+BarCoverage). Coverage is asked for through that seam, so an offline session
+wired to NullBarCoverage still gets the honest refusal from `assert_covers`
+below.
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from app.models.api.period_set import PeriodSet
 from app.models.api.period_set_request import PeriodSetRequest
 from app.models.api.period_set_response import PeriodSetResponse
 from app.models.api.period_window_response import PeriodWindowResponse
+from app.services.bar_coverage import BarCoverage
 from app.services.split_allocator import allocate_split_sessions
 from app.services.trading_calendar_service import TradingCalendarService
 from app.services.window_validator import WindowValidator
@@ -47,15 +53,27 @@ class PeriodSetPlanner:
         self,
         calendar_service: TradingCalendarService,
         window_validator: WindowValidator,
+        bar_coverage: BarCoverage,
         default_exchange_key: str,
     ) -> None:
         self._calendar_service = calendar_service
         self._window_validator = window_validator
+        self._bar_coverage = bar_coverage
         self._default_exchange_key = default_exchange_key
 
     def plan(self, request: PeriodSetRequest) -> PeriodSetResponse:
-        """The calendar is asserted first: a split proposed over sessions the
-        calendar does not hold would be short at both ends without saying so."""
+        """The span is covered first, then asserted: a split proposed over
+        sessions the calendar does not hold would be short at both ends
+        without saying so.
+
+        Covering fetches the ticker's own bars as well as the sessions,
+        because the preview says how many sessions of this ticker each period
+        holds - and because the version this preview is accepted into is
+        fitted on those bars. Fetching here rather than at the fit is what
+        makes the span the person typed the span they get.
+        """
+        if request.start_date < request.end_date:
+            self._bar_coverage.ensure_covered(request.symbol, request.start_date, request.end_date)
         self._calendar_service.assert_covers(request.start_date, request.end_date)
         sessions = self._calendar_service.get_trading_days(request.start_date, request.end_date)
         exchange_key = request.exchange_key or self._default_exchange_key

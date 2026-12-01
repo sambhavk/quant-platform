@@ -54,17 +54,18 @@ export const IndicatorSelectionPanel = ({
         <fieldset className="rules">
           <legend>{COPY_BUILDER.indicators.chooseLabel}</legend>
           {entries.map((entry) => (
-            <div className={isChosen(entry) ? 'feat pinned' : 'feat'} key={entry.indicator_key}>
-              <label className="nm">
-                <input
-                  type="checkbox"
-                  checked={isChosen(entry)}
-                  onChange={() => {
-                    toggle(entry);
-                  }}
-                />{' '}
-                {entry.label}
-              </label>
+            <label
+              className={isChosen(entry) ? 'feat featrow pinned' : 'feat featrow'}
+              key={entry.indicator_key}
+            >
+              <input
+                type="checkbox"
+                checked={isChosen(entry)}
+                onChange={() => {
+                  toggle(entry);
+                }}
+              />
+              <span className="nm">{entry.label}</span>
               <span className="k">
                 v{String(entry.active_config.version_number)} ·{' '}
                 {formatParameterMap(entry.active_config.parameters)}
@@ -72,7 +73,7 @@ export const IndicatorSelectionPanel = ({
               <span className="warm">
                 {COPY_BUILDER.indicators.warmupPrefix} {String(entry.active_config.warmup_bars)}
               </span>
-            </div>
+            </label>
           ))}
         </fieldset>
         <p className={isStalePinned ? 'note warnnote' : 'note'}>

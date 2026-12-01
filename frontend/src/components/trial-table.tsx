@@ -87,6 +87,7 @@ export const TrialTable = ({
   return (
     <div className="scroll">
       <table>
+        <caption>{COPY_ML.trials.caption}</caption>
         <thead>
           <tr>
             <th>{COPY_ML.trials.columns.trial}</th>
@@ -127,7 +128,6 @@ export const TrialTable = ({
           ))}
         </tbody>
       </table>
-      <caption>{COPY_ML.trials.caption}</caption>
     </div>
   );
 };

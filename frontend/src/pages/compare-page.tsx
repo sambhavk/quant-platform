@@ -22,17 +22,23 @@ import { ScreenHead } from '@/components/screen-head';
 import {
   ALIGN_DATE,
   ALIGN_SESSION_ORDINAL,
+  BENCHMARK_HIDDEN,
+  BENCHMARK_SHOWN,
   DEFAULT_ALIGN,
+  DEFAULT_BENCHMARK_VISIBILITY,
   DEFAULT_NORMALIZE,
   NORMALIZE_INDEX_100,
   NORMALIZE_NONE,
+  asBenchmarkVisibility,
   asComparisonAlign,
   asComparisonNormalize,
+  type BenchmarkVisibility,
   type ComparisonAlign,
   type ComparisonNormalize,
 } from '@/constants/comparison';
-import { MAX_COMPARISON_RUNS, NO_ITEMS } from '@/constants/config';
+import { MAX_COMPARISON_RUNS, MIN_COMPARISON_RUNS, NO_ITEMS } from '@/constants/config';
 import { COPY } from '@/constants/copy';
+import { formatMoney, formatRatio } from '@/constants/formats';
 import { EXTRA_COPY } from '@/constants/copy-system';
 import { ROUTES, RUN_IDS_PARAM } from '@/constants/routes';
 import { useRunComparison } from '@/hooks/use-run-comparison';
@@ -49,7 +55,6 @@ import {
 } from '@/hooks/use-run-comparison-view';
 import type { RunComparison, RunSummary } from '@/types/domain';
 
-const MIN_COMPARISON_RUNS = 2;
 const FIRST_RUN_ID = 1;
 
 /**
@@ -101,6 +106,7 @@ export const ComparePage = () => {
   const [params] = useSearchParams();
   const [align, setAlign] = useState<ComparisonAlign | null>(null);
   const [normalize, setNormalize] = useState<ComparisonNormalize | null>(null);
+  const [benchmark, setBenchmark] = useState<BenchmarkVisibility>(DEFAULT_BENCHMARK_VISIBILITY);
 
   const runIds = runIdsFrom(params.getAll(RUN_IDS_PARAM));
   const isCountAllowed =
@@ -139,6 +145,19 @@ export const ComparePage = () => {
           </select>
         </div>
         <div className="field">
+          <label htmlFor="compare-benchmark">{EXTRA_COPY.compare.benchmarkLabelControl}</label>
+          <select
+            id="compare-benchmark"
+            value={benchmark}
+            onChange={(event) => {
+              setBenchmark(asBenchmarkVisibility(event.target.value));
+            }}
+          >
+            <option value={BENCHMARK_SHOWN}>{EXTRA_COPY.compare.benchmarkShown}</option>
+            <option value={BENCHMARK_HIDDEN}>{EXTRA_COPY.compare.benchmarkHidden}</option>
+          </select>
+        </div>
+        <div className="field">
           <label htmlFor="compare-normalize">{COPY.compare.normalizeLabel}</label>
           <select
             id="compare-normalize"
@@ -169,7 +188,7 @@ export const ComparePage = () => {
           onRetry={() => void comparison.refetch()}
         >
           {(data) => {
-            const series = seriesOf(data);
+            const series = seriesOf(data, benchmark === BENCHMARK_SHOWN);
             const isBestMarked = isSampleClaimShared(data.runs);
             return (
               <>
@@ -191,6 +210,7 @@ export const ComparePage = () => {
                       series={series}
                       leftAxisLabel={EXTRA_COPY.compare.valueAxis}
                       ariaLabel={chartAriaLabel(series, isIndexed)}
+                      formatLeftValue={isIndexed ? formatRatio : formatMoney}
                     />
                     <PlotLegend series={series} />
                   </div>

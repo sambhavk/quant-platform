@@ -20,6 +20,7 @@ import {
   FITTED_ON_TRAINING,
   FITTED_ON_TRAINING_AND_VALIDATION,
   MANUAL_CANDIDATE,
+  ML_TAB,
   PARAMETER_MODE_MANUAL,
   SELECTION_MODE_MANUAL,
   SELECTION_MODE_RECOMMENDED,
@@ -35,6 +36,7 @@ import {
 } from '@/constants/formats';
 import { ROUTES, mlBuilderPath } from '@/constants/routes';
 import { useCatalog } from '@/hooks/use-catalog';
+import { useVersionPeriodSet } from '@/hooks/use-version-period-set';
 import { isSearchScoring, useConfirmFit, useSearch } from '@/hooks/use-searches';
 import { useStrategy } from '@/hooks/use-strategies';
 import type {
@@ -158,6 +160,18 @@ const GateDialog = ({ strategy, detail }: GateDialogProps) => {
   const learners = useCatalog(CATALOG_LEARNERS);
   const confirmFit = useConfirmFit();
 
+  /**
+   * The test window this confirmation will run. It travels with the
+   * confirmation because the test period belongs to the run and not to the
+   * version, and the fit job has nowhere else to read it from (S-25.2 G-4).
+   */
+  const periods = useVersionPeriodSet(strategy.symbol, {
+    trainingStart: detail.training_start,
+    trainingEnd: detail.training_end,
+    validationEnd: detail.validation_end,
+  });
+  const testWindow = periods.testWindow;
+
   const candidates = useMemo(() => candidatesOf(detail), [detail]);
   const choices = useMemo(() => choicesOf(candidates, detail), [candidates, detail]);
   const selected = chosen ?? defaultSelectionOf(candidates);
@@ -178,10 +192,12 @@ const GateDialog = ({ strategy, detail }: GateDialogProps) => {
   const isConfirmBlocked =
     isScoring ||
     confirmFit.isPending ||
+    testWindow === null ||
     (isManual && entered === null) ||
     (!isManual && candidates.length === NO_TRIALS);
 
   const onConfirm = () => {
+    if (testWindow === null) return;
     if (isManual && entered === null) return;
     confirmFit.mutate(
       {
@@ -191,6 +207,8 @@ const GateDialog = ({ strategy, detail }: GateDialogProps) => {
         ...(isManual ? { hyperparameters: entered ?? {} } : { trialId: selected }),
         fittedOn,
         runTestPeriodAfter: true,
+        testStart: testWindow.start_date,
+        testEnd: testWindow.end_date,
       },
       {
         onSuccess: (job) => {
@@ -295,7 +313,39 @@ const GateDialog = ({ strategy, detail }: GateDialogProps) => {
             </div>
           </div>
 
-          <p className="note sealnote">{COPY_GATE.seal.unknown(versionLabel)}</p>
+          <div className="row">
+            <div className="field date">
+              <label htmlFor="gate-last-session">{COPY_GATE.testWindow.lastSessionLabel}</label>
+              <input
+                id="gate-last-session"
+                type="date"
+                value={periods.lastSession}
+                onChange={(event) => {
+                  periods.setLastSession(event.target.value);
+                }}
+              />
+              <span className="hint">{COPY_GATE.testWindow.lastSessionHint}</span>
+            </div>
+            <p className="hint">
+              {testWindow === null
+                ? COPY_GATE.testWindow.unresolved
+                : COPY_GATE.testWindow.resolved(
+                    formatRange(testWindow.start_date, testWindow.end_date),
+                    testWindow.session_count,
+                  )}
+            </p>
+          </div>
+
+          {periods.error === null ? null : <ErrorState error={periods.error} />}
+
+          <p className="note sealnote">
+            {testWindow === null
+              ? COPY_GATE.seal.unknown(versionLabel)
+              : COPY_GATE.seal.known(
+                  versionLabel,
+                  formatRange(testWindow.start_date, testWindow.end_date),
+                )}
+          </p>
 
           {isScoring ? (
             <p className="note" role="status">
@@ -321,7 +371,7 @@ const GateDialog = ({ strategy, detail }: GateDialogProps) => {
               {COPY_GATE.selectionModeKey(selectionModeOf(selected, candidates))}
             </span>
           </span>
-          <Link className="btn" to={mlBuilderPath(strategy.id)}>
+          <Link className="btn" to={mlBuilderPath(strategy.id, ML_TAB.search)}>
             {COPY_GATE.keepSearching}
           </Link>
           <button
@@ -376,7 +426,7 @@ export const GatePage = () => {
             isEmpty={(found) => found.trials.length === NO_TRIALS}
             emptyMessage={COPY_GATE.searchEmpty}
             emptyAction={
-              <Link className="btn" to={mlBuilderPath(detail.id)}>
+              <Link className="btn" to={mlBuilderPath(detail.id, ML_TAB.search)}>
                 {COPY_GATE.keepSearching}
               </Link>
             }

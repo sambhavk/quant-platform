@@ -19,7 +19,10 @@ from app.services.hyperparameter_search_service import HyperparameterSearchServi
 from app.services.job_handler import JobHandler
 from app.services.progress_reporter import ProgressReporter
 
-SearchServiceFactory = Callable[[str], HyperparameterSearchService]
+# The objective and the short policy are both per-run facts the service cannot
+# choose for itself: the objective is the caller's, and the short policy is the
+# version's, and the scoring simulator has to be built around both.
+SearchServiceFactory = Callable[[str, bool], HyperparameterSearchService]
 
 
 class HyperparameterSearchJobHandler(JobHandler):
@@ -44,13 +47,22 @@ class HyperparameterSearchJobHandler(JobHandler):
     ) -> dict[str, Any]:
         del job_id
         request = HyperparameterSearchPayload.model_validate(payload)
-        service = self._search_service_factory(request.objective_key or DEFAULT_SEARCH_OBJECTIVE)
-        seed = (
-            request.seed
-            if request.seed is not None
-            else self._version_seed(request.strategy_version_id)
+        # One read of the version, which decides two things about the search:
+        # the seed it replays with, and whether its trials may be simulated
+        # short. A trial scored by a simulator that refuses the positions the
+        # strategy is configured to take has no score at all (S-6.22).
+        view = self._strategy_read_repository.get_version_view(request.strategy_version_id)
+        service = self._search_service_factory(
+            request.objective_key or DEFAULT_SEARCH_OBJECTIVE, view.allow_short
         )
-        record = service.run(request.strategy_version_id, progress, seed, request.search_key)
+        seed = request.seed if request.seed is not None else view.seed
+        record = service.run(
+            request.strategy_version_id,
+            progress,
+            seed,
+            request.search_key,
+            request.candidate_grid,
+        )
         return {
             "search_run_id": record.id,
             "learner_key": record.learner_key,
@@ -60,8 +72,3 @@ class HyperparameterSearchJobHandler(JobHandler):
             "abandoned_early": record.abandoned_early,
             "recommended_trial_id": record.recommended_trial_id,
         }
-
-    def _version_seed(self, strategy_version_id: int) -> int:
-        """The version's own seed, so a search is reproducible without the
-        caller having to remember one (R-16)."""
-        return self._strategy_read_repository.get_version_view(strategy_version_id).seed

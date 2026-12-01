@@ -74,7 +74,15 @@ class Settings(BaseSettings):
     warmup_safety_multiplier: float = Field(default=1.5, ge=1.0)
 
     default_starting_capital: Decimal = Decimal("1000000.00")
-    default_capital_fraction: Decimal = Decimal("0.95")
+    # A share count is fixed from the first bar of the window (S-6.11), so a
+    # position entered later is bought at whatever the price has become. At
+    # 0.95 of the account the first rise of about 5% already costs more cash
+    # than the account holds, the simulator refuses the order (R-10), and the
+    # whole run or search trial is abandoned. Half the account funds a price
+    # that doubles, and a short that flips to long - which trades twice the
+    # position - at today's levels. It is the lever for that, not a view about
+    # position sizing.
+    default_capital_fraction: Decimal = Decimal("0.50")
     default_cost_model_key: str = "india_equity"
 
     @field_validator("worker_job_types", mode="before")

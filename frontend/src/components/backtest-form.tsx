@@ -9,11 +9,11 @@
  */
 import { AsyncSection } from './async-section';
 import { CatalogSelect } from './catalog-select';
+import { DatasetCoverageNote } from './dataset-coverage-note';
 import { ErrorState } from './error-state';
 import { JobProgress } from './job-progress';
 import { ParameterControl } from './parameter-control';
 import { COPY_BUILDER } from '@/constants/copy-builder';
-import { formatCount } from '@/constants/formats';
 import type { useBacktestForm } from '@/hooks/use-backtest-form';
 import type { StrategyVersion } from '@/types/domain';
 
@@ -181,14 +181,7 @@ export const BacktestForm = ({
             onRetry={() => void form.plan.refetch()}
             skeletonRows={PLAN_SKELETON_ROWS}
           >
-            {(ready) => (
-              <p className="note">
-                {formatCount(ready.session_count)} {COPY_BUILDER.run.planPrefix}{' '}
-                {ready.is_fetch_required
-                  ? COPY_BUILDER.run.planMissing(ready.missing_count, ready.fetch_start)
-                  : COPY_BUILDER.run.planHeld}
-              </p>
-            )}
+            {(ready) => <DatasetCoverageNote plan={ready} />}
           </AsyncSection>
         ) : null}
       </div>

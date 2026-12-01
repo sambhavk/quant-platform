@@ -77,9 +77,13 @@ InjectedIndicatorConfigs = Annotated[
 ExchangeQuery = Annotated[str | None, Query(min_length=1, alias="exchange")]
 
 MemberSource = Callable[[RegistryContainer, str | None], Sequence[Any]]
-ExtraFields = Callable[[Any, ExchangeAdapter], dict[str, Any]]
+# The registries are passed as well as the member, because a member does not
+# know the registry that holds it: a row that has to answer "what else is
+# registered beside this one" - the methods a learner family offers - cannot be
+# written without them.
+ExtraFields = Callable[[Any, ExchangeAdapter, RegistryContainer], dict[str, Any]]
 
-NO_EXTRA_FIELDS: ExtraFields = lambda _member, _exchange: {}  # noqa: E731
+NO_EXTRA_FIELDS: ExtraFields = lambda _member, _exchange, _registries: {}  # noqa: E731
 VALUE_FIELD: Final = "value"
 
 
@@ -104,12 +108,38 @@ def _candidate_count(member: Any) -> int:
     return sum(1 for _ in member.enumerate_candidates())
 
 
+def _family_methods(member: Any, registries: RegistryContainer) -> list[dict[str, Any]]:
+    """Every method this family offers, which is what the Search tab's Method
+    list is.
+
+    The entry itself stays keyed on the family and keeps describing that
+    family's own method, because that is what one method per family means
+    (AC-hps-8). The list beside it is what a caller may name in `search_key`,
+    the family's default first, so a screen never has to know that the opt-out
+    is called `none`.
+    """
+    return [
+        {
+            "search_key": method.search_key,
+            "label": getattr(method, "label", method.search_key),
+            "repeat_count": method.repeat_count,
+            "candidate_count": _candidate_count(method),
+            # The values the method varies by default, which is what the Search
+            # tab offers as an editable grid. Published per method rather than
+            # per family, because the opt-out varies nothing and the screen must
+            # be able to tell the difference without naming either (R-18).
+            "candidate_grid": method.candidate_grid.as_lists(),
+        }
+        for method in registries.searches.methods_for(member.learner_key)
+    ]
+
+
 CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
     CatalogRoute(
         path=CATALOG_EXCHANGES,
         name="list_exchange_catalog",
         members=lambda registries, _exchange: registries.exchanges.all(),
-        extra_fields=lambda member, _exchange: {
+        extra_fields=lambda member, _exchange, _registries: {
             "currency_code": member.currency_code,
             "timezone_name": member.timezone_name,
             "trading_days_per_year": member.trading_days_per_year,
@@ -123,13 +153,15 @@ CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
         path=CATALOG_TIMEFRAMES,
         name="list_timeframe_catalog",
         members=lambda _registries, _exchange: tuple(Timeframe),
-        extra_fields=lambda member, exchange: {"bars_per_year": member.bars_per_year(exchange)},
+        extra_fields=lambda member, exchange, _registries: {
+            "bars_per_year": member.bars_per_year(exchange)
+        },
     ),
     CatalogRoute(
         path=CATALOG_VENDORS,
         name="list_vendor_catalog",
         members=lambda registries, _exchange: registries.price_sources.all(),
-        extra_fields=lambda member, _exchange: {
+        extra_fields=lambda member, _exchange, _registries: {
             "supported_timeframes": [str(frame) for frame in member.supported_timeframes]
         },
     ),
@@ -137,13 +169,13 @@ CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
         path=CATALOG_INDICATORS,
         name="list_indicator_catalog",
         members=lambda registries, _exchange: registries.indicators.all(),
-        extra_fields=lambda member, _exchange: {"output_name": member.output_name},
+        extra_fields=lambda member, _exchange, _registries: {"output_name": member.output_name},
     ),
     CatalogRoute(
         path=CATALOG_LEARNERS,
         name="list_learner_catalog",
         members=lambda registries, _exchange: registries.learners.all(),
-        extra_fields=lambda member, _exchange: {
+        extra_fields=lambda member, _exchange, _registries: {
             "requires_discretized_features": member.requires_discretized_features,
             "label_kind": member.label_kind,
         },
@@ -152,7 +184,7 @@ CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
         path=CATALOG_LABEL_BUILDERS,
         name="list_label_builder_catalog",
         members=lambda registries, _exchange: registries.label_builders.all(),
-        extra_fields=lambda member, _exchange: {"label_kind": member.label_kind},
+        extra_fields=lambda member, _exchange, _registries: {"label_kind": member.label_kind},
     ),
     CatalogRoute(
         path=CATALOG_RULE_OPERATORS,
@@ -167,7 +199,9 @@ CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
             if exchange
             else registries.cost_models.all()
         ),
-        extra_fields=lambda member, _exchange: {"exchange_keys": list(member.exchange_keys)},
+        extra_fields=lambda member, _exchange, _registries: {
+            "exchange_keys": list(member.exchange_keys)
+        },
     ),
     CatalogRoute(
         path=CATALOG_IMPACT_MODELS,
@@ -188,24 +222,30 @@ CATALOG_ROUTES: Final[tuple[CatalogRoute, ...]] = (
         path=CATALOG_METRICS,
         name="list_metric_catalog",
         members=lambda registries, _exchange: registries.metrics.all(),
-        extra_fields=lambda member, _exchange: {"higher_is_better": member.higher_is_better},
+        extra_fields=lambda member, _exchange, _registries: {
+            "higher_is_better": member.higher_is_better
+        },
     ),
     CatalogRoute(
         path=CATALOG_STRATEGY_KINDS,
         name="list_strategy_kind_catalog",
         members=lambda registries, _exchange: registries.strategy_kinds.all(),
-        extra_fields=lambda member, _exchange: {"requires_training": member.requires_training},
+        extra_fields=lambda member, _exchange, _registries: {
+            "requires_training": member.requires_training
+        },
     ),
     CatalogRoute(
         path=CATALOG_SEARCH_METHODS,
         name="list_search_method_catalog",
         members=lambda registries, _exchange: registries.searches.all(),
-        extra_fields=lambda member, _exchange: {
+        extra_fields=lambda member, _exchange, registries: {
             "learner_key": member.learner_key,
             "search_key": member.search_key,
             "repeat_count": member.repeat_count,
             "searched_hyperparameters": _searched_hyperparameter_names(member),
             "candidate_count": _candidate_count(member),
+            "candidate_grid": member.candidate_grid.as_lists(),
+            "methods": _family_methods(member, registries),
         },
     ),
 )
@@ -223,7 +263,7 @@ def _build_handler(route: CatalogRoute) -> Callable[..., Page[CatalogEntryRespon
         members = route.members(registries, exchange)
         page, total = slice_in_memory(members, limit, offset)
         entries = [
-            serializer.serialize(member, route.extra_fields(member, default_exchange))
+            serializer.serialize(member, route.extra_fields(member, default_exchange, registries))
             for member in page
         ]
         return paginate(entries, total, limit, offset)

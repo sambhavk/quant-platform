@@ -131,11 +131,44 @@ export const mlDraftFromVersion = (version: StrategyVersion): MlDraft => {
      * validation boundary.
      */
     lastSession: empty.lastSession,
-    splitKey: empty.splitKey,
+    /**
+     * A version that stores its boundaries opens as a custom split, because
+     * those two dates are the split it was configured with: a preset would
+     * redraw different boundaries from the same span and call them this
+     * version's. A version saved before periods were stored keeps the preset.
+     */
+    splitKey:
+      version.training_end === null || version.validation_end === null
+        ? empty.splitKey
+        : SPLIT_KEY.custom,
     trainingEnd: version.training_end ?? empty.trainingEnd,
     validationEnd: version.validation_end ?? empty.validationEnd,
   };
 };
+
+/**
+ * The family a saved version was configured with.
+ *
+ * Read from the version rather than from the draft, because the draft may
+ * have been edited since: a search runs against the saved version, so the
+ * methods it may be searched with are the saved family's.
+ */
+export const mlLearnerKeyOf = (version: StrategyVersion): string =>
+  asText(version.config['learner_key'], EMPTY_KEY);
+
+/**
+ * Whether the draft still says what the saved version says.
+ *
+ * Compared as serialized documents, which is sound here and nowhere else: both
+ * sides are built by the two functions above, so the keys are in the same order
+ * and every value is a string, a number, a boolean, or a plain record of those.
+ *
+ * It is what the discard button turns on. A draft opens as a copy of the saved
+ * version, so with nothing edited there is nothing to discard.
+ */
+export const isMlDraftEdited = (draft: MlDraft, version: StrategyVersion | null): boolean =>
+  JSON.stringify(draft) !==
+  JSON.stringify(version === null ? emptyMlDraft() : mlDraftFromVersion(version));
 
 const parameterChoicesOf = (values: ParameterValues): ParameterChoices =>
   Object.fromEntries(

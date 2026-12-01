@@ -187,7 +187,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Bars */
+        /**
+         * Read Bars
+         * @description The span is fetched and kept if it is not stored yet, so a plot of a
+         *     year nobody has opened before draws that year instead of drawing short.
+         */
         get: operations["read_bars_api_market_data_bars_get"];
         put?: never;
         post?: never;
@@ -656,6 +660,10 @@ export interface paths {
          * @description One Train action; the family's registered method decides whether there
          *     is anything to search, so no branch here distinguishes a family with no
          *     hyperparameters (S-6.23.4, AC-hps-9).
+         *
+         *     The grid is validated and resolved here rather than in the worker: a
+         *     search is queued, so a refusal the worker makes is a failed job the user
+         *     has to go and read instead of a 422 on the request that caused it.
          */
         post: operations["start_hyperparameter_search_api_strategies__strategy_id__versions__version_id__search_post"];
         delete?: never;
@@ -2064,6 +2072,10 @@ export interface components {
             objective_key?: string | null;
             /** Search Key */
             search_key?: string | null;
+            /** Candidate Grid */
+            candidate_grid?: {
+                [key: string]: number[];
+            } | null;
             /** Idempotency Key */
             idempotency_key?: string | null;
         };
@@ -2085,6 +2097,8 @@ export interface components {
             abandoned_early: boolean;
             /** Recommended Trial Id */
             recommended_trial_id?: number | null;
+            /** Recommended Objective Mean */
+            recommended_objective_mean?: number | null;
             /** Created At */
             created_at?: string | null;
             /**
@@ -2137,6 +2151,8 @@ export interface components {
             abandoned_early: boolean;
             /** Recommended Trial Id */
             recommended_trial_id?: number | null;
+            /** Recommended Objective Mean */
+            recommended_objective_mean?: number | null;
             /** Created At */
             created_at?: string | null;
         };

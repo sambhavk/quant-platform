@@ -11,4 +11,8 @@ class HyperparameterSearchPayload(BaseModel):
     strategy_version_id: int
     objective_key: str | None = None
     search_key: str | None = None
+    # The grid the request was validated against rather than the one it sent:
+    # the worker binds what the API already refused or accepted, so a search
+    # replayed from its payload enumerates the same candidates.
+    candidate_grid: dict[str, list[int | float]] | None = None
     seed: int | None = None

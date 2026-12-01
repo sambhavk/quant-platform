@@ -63,6 +63,7 @@ from app.routers.pagination import (
 )
 from app.routers.providers import (
     RegistryContainer,
+    get_candidate_grid_validator,
     get_indicator_registry_service,
     get_job_repository,
     get_label_parameter_resolver,
@@ -81,6 +82,7 @@ from app.routers.strategy_version_assembler import (
     VersionDraft,
     VersionPeriods,
 )
+from app.services.candidate_grid_validator import CandidateGridValidator
 from app.services.indicator_registry_service import IndicatorRegistryService
 from app.services.parameter_resolver import ParameterResolver
 from app.services.strategy_list_service import StrategyListService
@@ -95,6 +97,7 @@ InjectedRegistries = Annotated[RegistryContainer, Depends(get_registries)]
 InjectedJobs = Annotated[JobRepository, Depends(get_job_repository)]
 InjectedTrainedModels = Annotated[TrainedModelRepository, Depends(get_trained_model_repository)]
 InjectedSearchRuns = Annotated[SearchRunRepository, Depends(get_search_run_repository)]
+InjectedCandidateGrids = Annotated[CandidateGridValidator, Depends(get_candidate_grid_validator)]
 InjectedWindows = Annotated[WindowValidator, Depends(get_window_validator)]
 InjectedListing = Annotated[StrategyListService, Depends(get_strategy_list_service)]
 InjectedIndicatorRegistry = Annotated[
@@ -298,11 +301,16 @@ def start_hyperparameter_search(
     request: SearchRequest,
     strategy_reads: InjectedStrategyReads,
     registries: InjectedRegistries,
+    candidate_grids: InjectedCandidateGrids,
     jobs: InjectedJobs,
 ) -> JobAcceptedResponse:
     """One Train action; the family's registered method decides whether there
     is anything to search, so no branch here distinguishes a family with no
-    hyperparameters (S-6.23.4, AC-hps-9)."""
+    hyperparameters (S-6.23.4, AC-hps-9).
+
+    The grid is validated and resolved here rather than in the worker: a
+    search is queued, so a refusal the worker makes is a failed job the user
+    has to go and read instead of a 422 on the request that caused it."""
     view = _required_version_view(strategy_reads, strategy_id, version_id)
     _assert_trainable(view, registries)
     if view.validation_start is None or view.validation_end is None:
@@ -312,6 +320,11 @@ def start_hyperparameter_search(
         strategy_version_id=version_id,
         objective_key=request.objective_key,
         search_key=request.search_key,
+        candidate_grid=candidate_grids.validate(
+            str(view.config[CONFIG_FIELD_LEARNER_KEY]),
+            request.search_key,
+            request.candidate_grid or {},
+        ),
     )
     return accepted(jobs, JOB_TYPE_HYPERPARAMETER_SEARCH, payload, request.idempotency_key)
 

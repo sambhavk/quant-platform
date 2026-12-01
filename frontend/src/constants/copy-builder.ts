@@ -139,8 +139,14 @@ export const DEFAULT_STARTING_CAPITAL = 100_000;
  * The fraction of capital a new run proposes. It mirrors the backend's own
  * `default_capital_fraction`: at 1.0 the first trade cannot pay its own costs,
  * so a run submitted with the sizer's bare default refuses itself.
+ *
+ * Half rather than most of the account, because the share count is fixed from
+ * the first bar of the window: a position entered later is bought at whatever
+ * the price has become, and at 0.95 the first rise of about 5% already costs
+ * more cash than the account holds. The run is then refused outright, so the
+ * fraction is what buys room for the price to move.
  */
-export const DEFAULT_CAPITAL_FRACTION = 0.95;
+export const DEFAULT_CAPITAL_FRACTION = 0.5;
 
 /** The seed a new strategy starts at, so a run is reproducible by default. */
 export const DEFAULT_SEED = 1337;

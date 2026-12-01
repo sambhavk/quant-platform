@@ -18,6 +18,33 @@
 }
 
 /*
+ * The SVG chart and the readout written over it. The readout is absolute, so
+ * the box it sits in is the one the chart fills; the cursor is a crosshair
+ * over the whole pane, because the whole pane is readable.
+ */
+.chartbox {
+  position: relative;
+}
+.chartbox .chart {
+  cursor: crosshair;
+  touch-action: none;
+}
+/*
+ * The session under the pointer: one line down the pane and a dot where each
+ * curve crosses it. The dot is filled with the series' own colour by the
+ * render, which is the only place that knows it.
+ */
+.chart .cross line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.chart .cross .dot {
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+
+/*
  * One pane's figures, inside the pane they describe. Absolute against the
  * pane's own element, and transparent to the pointer so the crosshair it is
  * reading still tracks underneath it.
@@ -75,4 +102,49 @@
 /* A date field in a filter bar: wide enough for an ISO date, no wider. */
 .field.date {
   flex: 0 1 150px;
+}
+
+/*
+ * An indicator picker row where the whole row - not just the box - is the
+ * checkbox's label, so the box, the name, the configuration and the warmup
+ * figure read left to right on one baseline. The design's global rule gives
+ * every input the full width of its container, which would push the name onto
+ * a line of its own, so the box is sized to itself here.
+ */
+.feat.featrow {
+  flex-wrap: nowrap;
+  cursor: pointer;
+}
+.feat.featrow input[type='checkbox'] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.feat.featrow .nm,
+.feat.featrow .k {
+  white-space: nowrap;
+}
+.feat.featrow .k {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * The tab strip scrolls sideways from a wrapper, not from the tablist itself.
+ * Each tab is pulled 1px down over the strip's bottom rule so the active tab's
+ * background covers it; when the tablist is the scroll container that 1px sits
+ * outside its content box, and `overflow-x: auto` makes the other axis `auto`
+ * too, so the strip grew a vertical scrollbar over a 1px overflow. Scrolling
+ * from the wrapper keeps the overlap inside the tablist, which overflows
+ * nothing. The tablist still fills the wrapper so the rule spans the full
+ * width, and widens past it when the tabs do not fit.
+ */
+.tabbar {
+  overflow-x: auto;
+}
+.tabbar .tabs {
+  overflow: visible;
+  min-width: 100%;
+  width: max-content;
 }

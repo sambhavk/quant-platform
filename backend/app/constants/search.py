@@ -15,6 +15,20 @@ SEARCH_KEY_LEAF_SIZE_BAG_COUNT_GRID: Final = "leaf_size_bag_count_grid"
 SEARCH_KEY_Q_LEARNING_SCHEDULE: Final = "q_learning_schedule"
 SEARCH_KEY_NONE: Final = "none"
 
+# What the Search tab calls each method. Beside the keys rather than in the
+# frontend, for the same reason the learner labels are: the catalog is what the
+# screen reads, so a method registered later needs no edit there (R-18).
+SEARCH_LABEL_LEAF_SIZE_SWEEP: Final = "Leaf size sweep"
+SEARCH_LABEL_LEAF_SIZE_BAG_COUNT_GRID: Final = "Leaf size and bag count grid"
+SEARCH_LABEL_Q_LEARNING_SCHEDULE: Final = "Exploration schedule sweep"
+SEARCH_LABEL_NONE: Final = "None - use the learner values"
+
+# The most candidates one search may enumerate, however the caller widens the
+# grid. The product of four value sets grows quietly, and every candidate is
+# fitted `repeat_count` times on real bars, so the bound of A-5 is enforced
+# where it can still be refused rather than discovered in the worker.
+MAXIMUM_CANDIDATE_COMBINATIONS: Final = 64
+
 DECISION_TREE_LEAF_SIZE_CANDIDATES: Final[tuple[int, ...]] = (1, 5, 10, 20, 30, 50)
 DECISION_TREE_REPEAT_COUNT: Final = 1
 

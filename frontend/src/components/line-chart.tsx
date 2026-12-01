@@ -9,7 +9,17 @@
  * A series names the axis it belongs to. Two axes rather than one, because a
  * price in rupees and an oscillator between zero and a hundred cannot share a
  * scale and the design reads them together on one pane.
+ *
+ * It reads under the pointer the way the ticker plot does: a vertical line on
+ * the session under the cursor, a dot where each curve crosses it, and the
+ * figures for that session written over the pane. Four curves an eye has to
+ * follow across twelve hundred sessions are not read off the shapes alone.
  */
+import { useMemo } from 'react';
+import { PaneReadoutRow } from './pane-readout';
+import { formatRatio } from '@/constants/formats';
+import { useChartCrosshair } from '@/hooks/use-chart-crosshair';
+import { useCurveReadout, type CurveValueFormat } from '@/hooks/use-curve-readout';
 import type { ChartAxis, ChartSeries } from '@/types/chart';
 
 const VIEW_WIDTH = 820;
@@ -24,6 +34,9 @@ const AXIS_LABEL_GAP = 6;
 const RIGHT_LABEL_GAP = 6;
 const SINGLE_POINT = 1;
 const MAX_X_LABELS = 4;
+const CROSSHAIR_DOT_RADIUS = 3;
+/** A label within half a step of the last one would overlap it. */
+const LABEL_CLEARANCE = 2;
 
 interface LineChartProps {
   dates: readonly string[];
@@ -31,6 +44,13 @@ interface LineChartProps {
   ariaLabel: string;
   leftAxisLabel: string;
   rightAxisLabel?: string;
+  /**
+   * How the readout writes a figure, per axis: a portfolio value is cash and
+   * an indexed curve or a drawdown is a ratio, and printing one as the other
+   * is how a readout starts lying about its own units.
+   */
+  formatLeftValue?: CurveValueFormat;
+  formatRightValue?: CurveValueFormat;
 }
 
 interface Extent {
@@ -80,12 +100,20 @@ const ticksOf = (extent: Extent): number[] =>
     (_unused, index) => extent.low + ((extent.high - extent.low) * (index + 1)) / GRID_LINES,
   );
 
+/**
+ * The sessions that get a label. The last one is always labelled, and a label
+ * that would land on top of it is dropped rather than drawn over it: two
+ * overlapping numbers at the right edge read as one wrong number.
+ */
 const xLabelIndexes = (count: number): number[] => {
   if (count === 0) return [];
   const step = Math.max(1, Math.floor((count - SINGLE_POINT) / (MAX_X_LABELS - SINGLE_POINT)));
+  const last = count - SINGLE_POINT;
   const indexes: number[] = [];
-  for (let index = 0; index < count; index += step) indexes.push(index);
-  if (indexes[indexes.length - 1] !== count - SINGLE_POINT) indexes.push(count - SINGLE_POINT);
+  for (let index = 0; index < count; index += step) {
+    if (last - index >= step / LABEL_CLEARANCE) indexes.push(index);
+  }
+  indexes.push(last);
   return indexes;
 };
 
@@ -95,17 +123,35 @@ export const LineChart = ({
   ariaLabel,
   leftAxisLabel,
   rightAxisLabel,
+  formatLeftValue = formatRatio,
+  formatRightValue = formatRatio,
 }: LineChartProps) => {
   const count = dates.length;
   const left = extentOf(series, 'left');
   const right = extentOf(series, 'right');
+  const crosshair = useChartCrosshair(count);
+  const format = useMemo(
+    () => ({ left: formatLeftValue, right: formatRightValue }),
+    [formatLeftValue, formatRightValue],
+  );
+  const readout = useCurveReadout(series, dates, crosshair.hoveredIndex, format);
+  const hoveredX = crosshair.hoveredIndex === null ? null : xAt(crosshair.hoveredIndex, count);
+
   return (
-    <>
+    <div className="chartbox">
+      {readout === null ? null : <PaneReadoutRow readout={readout} />}
       <svg
         className="chart"
         viewBox={`0 0 ${String(VIEW_WIDTH)} ${String(VIEW_HEIGHT)}`}
         role="img"
         aria-label={ariaLabel}
+        onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          if (box.width === 0) return;
+          const viewX = ((event.clientX - box.left) / box.width) * VIEW_WIDTH;
+          crosshair.follow((viewX - PLOT_LEFT) / (PLOT_RIGHT - PLOT_LEFT));
+        }}
+        onPointerLeave={crosshair.clear}
       >
         {left === null
           ? null
@@ -171,6 +217,27 @@ export const LineChart = ({
             />
           );
         })}
+        {hoveredX === null || crosshair.hoveredIndex === null ? null : (
+          <g className="cross">
+            <line x1={hoveredX} y1={PLOT_TOP} x2={hoveredX} y2={PLOT_BOTTOM} />
+            {series.map((one) => {
+              const extent = one.axis === 'left' ? left : right;
+              const value = one.values[crosshair.hoveredIndex ?? 0];
+              if (extent === null || value === null || value === undefined) return null;
+              if (!Number.isFinite(value)) return null;
+              return (
+                <circle
+                  key={one.key}
+                  className="dot"
+                  cx={hoveredX}
+                  cy={yAt(value, extent)}
+                  r={CROSSHAIR_DOT_RADIUS}
+                  style={{ fill: one.colour }}
+                />
+              );
+            })}
+          </g>
+        )}
         {xLabelIndexes(count).map((index) => (
           <text
             key={dates[index] ?? String(index)}
@@ -206,6 +273,6 @@ export const LineChart = ({
           ))}
         </tbody>
       </table>
-    </>
+    </div>
   );
 };

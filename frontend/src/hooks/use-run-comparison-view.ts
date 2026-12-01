@@ -24,8 +24,12 @@ import type { ChartSeries } from '@/types/chart';
 import type { RunComparison, RunSummary } from '@/types/domain';
 
 const ONE_CLAIM = 1;
+const ONE_RUN = 1;
 const ARIA_SEPARATOR = '; ';
 const BENCHMARK_KEY_PREFIX = 'benchmark-';
+const BENCHMARK_KEY_SEPARATOR = '-';
+const SIGNATURE_SEPARATOR = '|';
+const VALUE_SEPARATOR = ',';
 
 /** A row of the metric table: either a fact about the run or a measured metric. */
 export type ComparisonRow =
@@ -137,7 +141,44 @@ export const axisOf = (comparison: RunComparison): readonly string[] =>
     ? comparison.aligned_dates
     : comparison.aligned_ordinals.map((ordinal) => String(ordinal));
 
-export const seriesOf = (comparison: RunComparison): readonly ChartSeries[] => {
+/**
+ * Two runs of one strategy over one period buy and hold the same shares on
+ * the same sessions, so their benchmarks are the same curve drawn twice: at
+ * four runs that is four identical grey lines over the ones being read. The
+ * curves are collapsed when they are equal rather than when they look
+ * related, so a run on another ticker or another span keeps its own.
+ */
+interface BenchmarkGroup {
+  runIds: number[];
+  symbol: string;
+  values: readonly (number | null)[];
+}
+
+const benchmarkGroupsOf = (comparison: RunComparison): readonly BenchmarkGroup[] => {
+  const groups = new Map<string, BenchmarkGroup>();
+  Object.entries(comparison.benchmark_series).forEach(([runId, values]) => {
+    const run = comparison.runs.find((one) => String(one.id) === runId);
+    const symbol = run?.symbol ?? MISSING_VALUE;
+    const signature = `${symbol}${SIGNATURE_SEPARATOR}${values.join(VALUE_SEPARATOR)}`;
+    const group = groups.get(signature);
+    if (group === undefined) {
+      groups.set(signature, { runIds: [Number(runId)], symbol, values });
+      return;
+    }
+    group.runIds.push(Number(runId));
+  });
+  return [...groups.values()];
+};
+
+const benchmarkLabelOf = (group: BenchmarkGroup): string =>
+  group.runIds.length === ONE_RUN
+    ? EXTRA_COPY.compare.benchmarkLabel(group.runIds[0] ?? Number.NaN, group.symbol)
+    : EXTRA_COPY.compare.benchmarkSharedLabel(group.symbol);
+
+export const seriesOf = (
+  comparison: RunComparison,
+  isBenchmarkShown: boolean,
+): readonly ChartSeries[] => {
   const runCurves: ChartSeries[] = comparison.runs.map((run, index) => ({
     key: String(run.id),
     label: runLabel(run),
@@ -145,19 +186,15 @@ export const seriesOf = (comparison: RunComparison): readonly ChartSeries[] => {
     axis: 'left',
     values: comparison.series[String(run.id)] ?? [],
   }));
-  const benchmarkCurves: ChartSeries[] = Object.entries(comparison.benchmark_series).map(
-    ([runId, values]) => {
-      const run = comparison.runs.find((one) => String(one.id) === runId);
-      return {
-        key: `${BENCHMARK_KEY_PREFIX}${runId}`,
-        label: EXTRA_COPY.compare.benchmarkLabel(Number(runId), run?.symbol ?? MISSING_VALUE),
-        colour: BENCHMARK_COLOUR,
-        axis: 'left' as const,
-        values,
-        dashed: true,
-      };
-    },
-  );
+  if (!isBenchmarkShown) return runCurves;
+  const benchmarkCurves: ChartSeries[] = benchmarkGroupsOf(comparison).map((group) => ({
+    key: `${BENCHMARK_KEY_PREFIX}${group.runIds.join(BENCHMARK_KEY_SEPARATOR)}`,
+    label: benchmarkLabelOf(group),
+    colour: BENCHMARK_COLOUR,
+    axis: 'left' as const,
+    values: group.values,
+    dashed: true,
+  }));
   return [...runCurves, ...benchmarkCurves];
 };
 

@@ -78,7 +78,7 @@ class RegistryConsistencyChecker:
             PluginKeyLocation.TRAINED_MODEL_LEARNER_KEY: learner_keys,
             PluginKeyLocation.SEARCH_RUN_LEARNER_KEY: learner_keys,
             PluginKeyLocation.SEARCH_RUN_SEARCH_KEY: frozenset(
-                search.search_key for search in registries.searches.all()
+                search.search_key for search in registries.searches.all_methods()
             ),
             PluginKeyLocation.SEARCH_RUN_OBJECTIVE_KEY: frozenset(
                 calculator.key for calculator in registries.metrics.all()

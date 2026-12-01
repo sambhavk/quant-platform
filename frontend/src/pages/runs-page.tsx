@@ -18,16 +18,19 @@ import { ErrorState } from '@/components/error-state';
 import { formatMetric } from '@/constants/metrics';
 import { PaginationBar } from '@/components/pagination-bar';
 import { ScreenHead } from '@/components/screen-head';
-import { FIRST_PAGE_OFFSET, MAX_COMPARISON_RUNS, NO_ITEMS } from '@/constants/config';
+import {
+  FIRST_PAGE_OFFSET,
+  MAX_COMPARISON_RUNS,
+  MIN_COMPARISON_RUNS,
+  NO_ITEMS,
+} from '@/constants/config';
 import { COPY } from '@/constants/copy';
 import { COPY_RUNS, METRIC_KEY, RUN_ORDER_KEY, RUN_PERIOD } from '@/constants/copy-runs';
 import { MISSING_VALUE, formatMoment, formatRange } from '@/constants/formats';
-import { ROUTES, RUN_IDS_PARAM, runPath } from '@/constants/routes';
+import { ROUTES, comparePath, runPath } from '@/constants/routes';
 import { EMPTY_RUN_FILTERS, useRunSelection, useRuns, type RunFilters } from '@/hooks/use-runs';
 import { useStrategies } from '@/hooks/use-strategies';
 import type { Page, RunSummary } from '@/types/domain';
-
-const MINIMUM_COMPARISON_RUNS = 2;
 
 const SORTABLE_COLUMNS: readonly string[] = [
   METRIC_KEY.sharpeRatio,
@@ -57,14 +60,6 @@ const periodLabelOf = (period: string): string => COPY_RUNS.periodLabel[period] 
 
 const strategyLabelOf = (row: RunSummary): string =>
   COPY_RUNS.versionedName(row.strategy_name, row.version_number);
-
-const comparePathFor = (runIds: readonly number[]): string => {
-  const params = new URLSearchParams();
-  runIds.forEach((runId) => {
-    params.append(RUN_IDS_PARAM, String(runId));
-  });
-  return `${ROUTES.compare}?${params.toString()}`;
-};
 
 /**
  * The range badge: one band, coloured for the window the row covered, with
@@ -99,7 +94,7 @@ export const RunsPage = () => {
     setOffset(FIRST_PAGE_OFFSET);
   };
 
-  const canCompare = selection.selectedIds.length >= MINIMUM_COMPARISON_RUNS;
+  const canCompare = selection.selectedIds.length >= MIN_COMPARISON_RUNS;
 
   return (
     <section className="screen">
@@ -121,7 +116,7 @@ export const RunsPage = () => {
               className="btn primary"
               disabled={!canCompare}
               title={canCompare ? undefined : COPY_RUNS.list.compareTooFew}
-              onClick={() => void navigate(comparePathFor(selection.selectedIds))}
+              onClick={() => void navigate(comparePath(selection.selectedIds))}
             >
               {COPY.runs.compareSelected}
             </button>

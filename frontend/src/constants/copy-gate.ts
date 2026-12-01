@@ -64,6 +64,15 @@ export const COPY_GATE = {
     trainingOnly: (window: string): string => `Training only (${window})`,
   },
 
+  testWindow: {
+    lastSessionLabel: 'Test period ends',
+    lastSessionHint: 'the last session the first backtest covers',
+    resolved: (window: string, sessions: number): string =>
+      `Test period ${window} · ${String(sessions)} sessions. It starts the purge gap after validation ends, which the server counts on the exchange calendar.`,
+    unresolved:
+      'Name a last session to settle the test window. Confirming runs the first backtest over it, so it has to be known before this can be confirmed.',
+  },
+
   seal: {
     known: (versionLabel: string, testWindow: string): string =>
       `After this, the test period ${testWindow} is readable for ${versionLabel} and the first backtest over it is queued for you. To score another candidate honestly, save a new version — the test period does not reset.`,

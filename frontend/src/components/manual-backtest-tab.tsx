@@ -5,14 +5,13 @@
  * this strategy: the range is part of a run, not of the strategy, so the same
  * rules over two windows are two rows and not one.
  */
-import { Link } from 'react-router-dom';
 import { AsyncSection } from './async-section';
 import { BacktestForm } from './backtest-form';
+import { CompareRunsLink } from './compare-runs-link';
 import { DataTable } from './data-table';
 import { NO_ITEMS } from '@/constants/config';
 import { RUN_COLUMNS } from '@/constants/run-columns';
 import { COPY_BUILDER } from '@/constants/copy-builder';
-import { ROUTES } from '@/constants/routes';
 import type { useBacktestForm } from '@/hooks/use-backtest-form';
 import type { Page, RunSummary, StrategyVersion } from '@/types/domain';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -60,20 +59,19 @@ export const ManualBacktestTab = ({
         onRetry={() => void runs.refetch()}
       >
         {(page) => (
-          <DataTable
-            columns={RUN_COLUMNS}
-            rows={page.items}
-            rowKey={(row) => String(row.id)}
-            caption={COPY_BUILDER.run.runsSubtitle}
-          />
+          <>
+            <DataTable
+              columns={RUN_COLUMNS}
+              rows={page.items}
+              rowKey={(row) => String(row.id)}
+              caption={COPY_BUILDER.run.runsSubtitle}
+            />
+            <div className="row">
+              <CompareRunsLink runs={page.items} label={COPY_BUILDER.run.compare} />
+            </div>
+          </>
         )}
       </AsyncSection>
-    </div>
-
-    <div className="row">
-      <Link className="btn" to={ROUTES.compare}>
-        {COPY_BUILDER.run.compare}
-      </Link>
     </div>
   </>
 );

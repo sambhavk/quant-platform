@@ -105,6 +105,15 @@ export const COPY_RUNS = {
       `${String(count)} of ${String(maximum)} selected.`,
     compareTooMany: (maximum: number) => `Compare takes at most ${String(maximum)} runs.`,
     compareTooFew: 'Pick at least two runs to compare them.',
+    /**
+     * The builders compare without a selection, so the button has to say
+     * which runs it will plot: the ones at the top of the table it sits
+     * under, in the order that table already shows.
+     */
+    compareTopHint: (count: number) =>
+      `Plots the ${String(count)} runs at the top of this table, on one pane.`,
+    compareNeedsTwo:
+      'Two runs of this strategy are needed before they can be plotted together.',
     newRunHint: 'A run is always submitted from a strategy, so New run asks which one first.',
   },
   periodLabel: {

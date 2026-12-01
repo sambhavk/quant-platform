@@ -18,13 +18,19 @@ from app.constants.search import (
     DECISION_TREE_LEAF_SIZE_CANDIDATES,
     DECISION_TREE_REPEAT_COUNT,
     SEARCH_KEY_LEAF_SIZE_SWEEP,
+    SEARCH_LABEL_LEAF_SIZE_SWEEP,
 )
+from app.domain.search.candidate_grid import CandidateGrid
+from app.domain.search.grid_hyperparameter_search import GridHyperparameterSearch
 from app.domain.search.hyperparameter_names import HYPERPARAMETER_LEAF_SIZE
-from app.domain.search.hyperparameter_search import HyperparameterSearch
 from app.models.api.trial_result import TrialResult
 
 
-class LeafSizeSweepSearch(HyperparameterSearch):
+class LeafSizeSweepSearch(GridHyperparameterSearch):
+    @staticmethod
+    def default_candidate_grid() -> CandidateGrid:
+        return CandidateGrid(values={HYPERPARAMETER_LEAF_SIZE: DECISION_TREE_LEAF_SIZE_CANDIDATES})
+
     @property
     def learner_key(self) -> str:
         return LEARNER_KEY_DECISION_TREE
@@ -34,11 +40,15 @@ class LeafSizeSweepSearch(HyperparameterSearch):
         return SEARCH_KEY_LEAF_SIZE_SWEEP
 
     @property
+    def label(self) -> str:
+        return SEARCH_LABEL_LEAF_SIZE_SWEEP
+
+    @property
     def repeat_count(self) -> int:
         return DECISION_TREE_REPEAT_COUNT
 
     def enumerate_candidates(self) -> Iterator[dict[str, int | float]]:
-        for leaf_size in DECISION_TREE_LEAF_SIZE_CANDIDATES:
+        for leaf_size in self.candidate_grid.values_for(HYPERPARAMETER_LEAF_SIZE):
             yield {HYPERPARAMETER_LEAF_SIZE: leaf_size}
 
     def recommend(self, trials: tuple[TrialResult, ...]) -> TrialResult:

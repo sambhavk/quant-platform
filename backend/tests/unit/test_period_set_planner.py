@@ -59,6 +59,7 @@ def _planner(purge_trading_days: int) -> PeriodSetPlanner:
     return PeriodSetPlanner(
         calendar_service,
         WindowValidator(calendar_service, purge_trading_days, NullBarCoverage()),
+        NullBarCoverage(),
         EXCHANGE_KEY,
     )
 

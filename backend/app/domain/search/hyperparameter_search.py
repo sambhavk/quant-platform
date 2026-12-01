@@ -11,10 +11,11 @@ rather than to a fixed percentage (S-25.5).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 
 from app.constants.search import STANDARD_ERROR_MULTIPLE
+from app.domain.search.candidate_grid import CandidateGrid, HyperparameterValue
 from app.models.api.trial_result import TrialResult
 
 FIRST_RANK = 1
@@ -35,6 +36,27 @@ class HyperparameterSearch(ABC):
 
     @abstractmethod
     def enumerate_candidates(self) -> Iterator[dict[str, int | float]]: ...
+
+    @property
+    def candidate_grid(self) -> CandidateGrid:
+        """The value sets this method varies, which is what the catalog
+        publishes and what a caller may replace. A method that varies nothing
+        declares nothing, which is how "no grid to edit" reaches the screen as
+        a fact about the method rather than as a key written into it (R-18).
+        """
+        return CandidateGrid(values={})
+
+    def bind_candidate_grid(
+        self,
+        overrides: Mapping[str, Sequence[HyperparameterValue]],  # noqa: ARG002
+    ) -> HyperparameterSearch:
+        """The method the caller should search with for these value sets.
+
+        A method with nothing to vary returns itself, so the service binds the
+        grid unconditionally and never asks whether the method it is holding
+        has one (S-6.23.4).
+        """
+        return self
 
     def bind_resolved_hyperparameters(
         self,

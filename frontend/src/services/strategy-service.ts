@@ -117,12 +117,22 @@ export interface StartSearchRequest {
   versionId: number;
   objectiveKey?: string | undefined;
   searchKey?: string | undefined;
+  /**
+   * The values to vary over, one list per hyperparameter the method searches.
+   * Left out, the method's own candidate lists stand: the request says what to
+   * change rather than restating the whole grid.
+   */
+  candidateGrid?: Record<string, number[]> | undefined;
 }
 
 export const startSearch = (start: StartSearchRequest): Promise<JobAccepted> =>
   request<JobAccepted>(ENDPOINTS.strategyVersionSearch(start.strategyId, start.versionId), {
     method: 'POST',
-    body: { objective_key: start.objectiveKey ?? null, search_key: start.searchKey ?? null },
+    body: {
+      objective_key: start.objectiveKey ?? null,
+      search_key: start.searchKey ?? null,
+      candidate_grid: start.candidateGrid ?? null,
+    },
   });
 
 export interface ConfirmFitRequest {
