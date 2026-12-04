@@ -1,0 +1,28 @@
+# Postgres only. The API, the worker and the frontend run from source so a
+# developer can attach a debugger to them (D-2).
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quant_postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
+      QP_DB_NAME: ${QP_DB_NAME:-quant_platform}
+      QP_DB_ROLE: ${QP_DB_ROLE:-quant}
+      QP_DB_PASSWORD: ${QP_DB_PASSWORD:-quant}
+    volumes:
+      - quant_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  quant_pgdata:
+    name: quant_pgdata

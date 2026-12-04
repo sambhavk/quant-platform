@@ -1,0 +1,7 @@
+dist
+node_modules
+# generated from the backend OpenAPI document by `npm run api-types`
+src/types/api.ts
+# extracted verbatim from the locked wireframes; reformatting would make it
+# impossible to diff against the design it came from
+src/styles/wireframe.css

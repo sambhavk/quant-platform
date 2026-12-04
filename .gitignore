@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+.vite/
+
+# Local runtime data: model artifacts and CSV scratch
+runtime/
+.env
+.env.local
+
+# The design specification this platform was generated from; local reference only
+spec/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Claude Code's own directory: its settings, and the worktrees it checks out
+# inside the repository for work that must not touch the main checkout
+.claude/
+
+# Playwright writes a failure trace and a page snapshot per run
+frontend/test-results/
+frontend/playwright-report/
+.import_linter_cache

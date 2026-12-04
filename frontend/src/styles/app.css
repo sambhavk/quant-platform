@@ -1,0 +1,416 @@
+/*
+ * What the locked design's own stylesheet does not define.
+ *
+ * `wireframe.css` is the design as delivered and stays byte-for-byte, so a
+ * class it never declared cannot be added there. Everything here is a class
+ * the ported screens need and the design did not name, which is better than
+ * the same static rule written inline at a dozen call sites. Dynamic values -
+ * a bar's width, a series' colour - stay inline, because only the render
+ * knows them.
+ */
+/*
+ * The ticker plot's canvas. The library sizes itself to this box, so the
+ * height is set by the component - it grows with every pane added under the
+ * price - and the width is whatever the panel gives it.
+ */
+.candlechart {
+  width: 100%;
+}
+
+/*
+ * The SVG chart and the readout written over it. The readout is absolute, so
+ * the box it sits in is the one the chart fills; the cursor is a crosshair
+ * over the whole pane, because the whole pane is readable.
+ */
+.chartbox {
+  position: relative;
+}
+.chartbox .chart {
+  cursor: crosshair;
+  touch-action: none;
+}
+/*
+ * The session under the pointer: one line down the pane and a dot where each
+ * curve crosses it. The dot is filled with the series' own colour by the
+ * render, which is the only place that knows it.
+ */
+.chart .cross line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.chart .cross .dot {
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+
+/*
+ * One pane's figures, inside the pane they describe. Absolute against the
+ * pane's own element, and transparent to the pointer so the crosshair it is
+ * reading still tracks underneath it.
+ */
+.paneread {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  pointer-events: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.paneread .ttl {
+  font-family: var(--sans);
+  font-weight: 600;
+  color: var(--ink);
+}
+.paneread .fig {
+  display: inline-flex;
+  gap: 4px;
+}
+.paneread .lbl {
+  color: var(--muted);
+}
+
+.plotlegend .axis {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* A paragraph that introduces the block under it rather than sitting in it. */
+.spaced {
+  margin-bottom: 18px;
+}
+
+/* A label and its badge on one line, centred against each other. */
+.inline-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A select or checkbox that takes its content's width, not the field's. */
+.auto-width {
+  width: auto;
+}
+
+/* A date field in a filter bar: wide enough for an ISO date, no wider. */
+.field.date {
+  flex: 0 1 150px;
+}
+
+/*
+ * An indicator picker row where the whole row - not just the box - is the
+ * checkbox's label, so the box, the name, the configuration and the warmup
+ * figure read left to right on one baseline. The design's global rule gives
+ * every input the full width of its container, which would push the name onto
+ * a line of its own, so the box is sized to itself here.
+ */
+.feat.featrow {
+  flex-wrap: nowrap;
+  cursor: pointer;
+}
+.feat.featrow input[type='checkbox'] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.feat.featrow .nm,
+.feat.featrow .k {
+  white-space: nowrap;
+}
+.feat.featrow .k {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * The tab strip scrolls sideways from a wrapper, not from the tablist itself.
+ * Each tab is pulled 1px down over the strip's bottom rule so the active tab's
+ * background covers it; when the tablist is the scroll container that 1px sits
+ * outside its content box, and `overflow-x: auto` makes the other axis `auto`
+ * too, so the strip grew a vertical scrollbar over a 1px overflow. Scrolling
+ * from the wrapper keeps the overlap inside the tablist, which overflows
+ * nothing. The tablist still fills the wrapper so the rule spans the full
+ * width, and widens past it when the tabs do not fit.
+ */
+.tabbar {
+  overflow-x: auto;
+}
+.tabbar .tabs {
+  overflow: visible;
+  min-width: 100%;
+  width: max-content;
+}
+
+/*
+ * A field row whose fields share one width. `.row` lets each field ask for its
+ * own, which is right for a bar of mixed controls but ragged for a set that
+ * reads as one group: a catalog select beside three parameter controls wrapped
+ * into two lines of mismatched widths. A track keeps every field equal and the
+ * labels on one line. Tops rather than baselines, because only some of the
+ * fields carry a hint under the control.
+ */
+.row.even {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: start;
+}
+
+/*
+ * A panel that keeps its own height inside a `.cols` row instead of being
+ * stretched to the tallest column, which left a short panel with a large empty
+ * area under its content.
+ */
+.panel.top {
+  align-self: start;
+}
+
+/*
+ * A `.cols` row holding one panel: it keeps the width the panel had as the
+ * wide column of `.cols.two`, so a tab with a single panel is not a panel
+ * stretched across a grid built for two.
+ */
+.cols.single {
+  grid-template-columns: minmax(0, 1.55fr);
+}
+
+/*
+ * The candidate grid's box: the value fields on a track to the left, the cost
+ * of the grid in a column of its own on the right. The fields are three narrow
+ * numeric inputs and the box is as wide as the dialog, so stacking the cost
+ * line under them left a large empty region to the right of the fields and put
+ * the figure that is actually being edited furthest from the eye.
+ */
+.gridbox {
+  display: grid;
+  gap: 14px 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, max-content);
+  align-items: start;
+}
+
+/*
+ * The cost of the grid, read as one block rather than a sentence in a row: the
+ * equation, the figure it comes to, and the one action that changes the whole
+ * grid at once. Boxed, because it is derived from the fields beside it and is
+ * not another field.
+ */
+.gridbox .cost {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 4px;
+  background: var(--raised);
+}
+
+/* The fits are the figure that costs time, so they are the one line of the
+   block that is not hint-sized. */
+.gridbox .cost .num {
+  font-size: 15px;
+}
+
+/*
+ * Narrow enough and there is no empty region left to move the cost into, so it
+ * goes back under the fields rather than squeezing both columns.
+ */
+@media (max-width: 900px) {
+  .gridbox {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * A panel header's hint and its action, read as one block on the right. The
+ * header is `justify-content: space-between`, so a title, a hint and a button
+ * as three children pushed the hint into the middle of the row; and its
+ * `align-items: baseline` sat the button's text on the title's baseline rather
+ * than aligning the control. Grouping the two keeps the header two children
+ * wide and lets the pair centre on each other.
+ */
+.headact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+/*
+ * A `.row.even` of short fields that reads as pairs. `auto-fit` packs as many
+ * tracks as fit, which inside a dialog left four fields as three and then one
+ * and gave the two rows of a form different field widths. Two fixed tracks
+ * keep every field in the form the same width.
+ */
+.row.even.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/*
+ * A dialog holding a form of short fields rather than a table: at the wide
+ * default the fields crammed into the top-left of a card that was mostly
+ * empty. Opt-in, so the dialogs that do carry a table keep that width.
+ */
+.modal .gate.narrow {
+  max-width: 620px;
+}
+
+/*
+ * One trial's repeats inside its table cell: the strip above the figures that
+ * spell it out. Right-aligned and capped, because the cell sits in a numeric
+ * column of a table that already fills the dialog, and five figures left to
+ * run wide would push the hyperparameter columns off the card.
+ */
+.repeats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 200px;
+  margin-left: auto;
+}
+
+/*
+ * The figures themselves. Wrapping rather than scrolling: a repeat count
+ * larger than five still has to be readable, and the row heights of this
+ * table are not fixed.
+ */
+.repeats .figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 1px 7px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/*
+ * A repeat that lost money, and one that never finished. A negative repeat
+ * takes the seal colour the rest of the app gives a loss, and keeps its own
+ * minus sign, so colour is never the only signal. A missing repeat is drawn
+ * away rather than as a figure, so it can never be mistaken for a zero.
+ */
+.repeats .repeat.neg {
+  color: var(--seal);
+}
+
+.repeats .repeat.absent {
+  color: var(--rule);
+}
+
+/*
+ * The spread strip: the span of this trial's repeats, drawn on the scale the
+ * whole table shares, with the zero line behind it. A span that is wider than
+ * its neighbours is a trial whose repeats disagree, which is the comparison
+ * the mean column cannot make.
+ */
+.spread .zero {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.spread .span {
+  stroke: var(--rule);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.spread .tick {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+/*
+ * A repeat that lost money, marked on the strip where it fell. The sign is
+ * carried by the tick rather than by the whole row, so a table where most
+ * rows straddle zero still reads: the eye counts the red ticks left of the
+ * zero line and compares the width of one span against the next.
+ */
+.spread .tick.neg {
+  stroke: var(--seal);
+}
+
+/*
+ * A trial whose repeats fall on both sides of zero. Only the zero line
+ * changes - solid and sealed rather than a dashed rule - because this is the
+ * one row-level fact worth flagging, and flagging it loudly on every row
+ * would flag nothing.
+ */
+.spread.cross .zero {
+  stroke: var(--seal);
+  stroke-dasharray: none;
+}
+
+/*
+ * One grid cell of a `.row.even` that holds a field and something read back
+ * under it. The field itself must stay the grid item's only width-setting
+ * child, so the cell is a column: the track keeps every field equal and the
+ * readout hangs below the hint instead of widening the column.
+ */
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+/*
+ * A caption and the figure it reads back, on one line. A quantile resolves to
+ * a single number, so it is set beside its caption rather than stacked: the
+ * two quantile cells then read as a pair that can be compared by eye. Not
+ * `.readout`, which the frozen wireframe already uses for the panel written
+ * over the chart.
+ */
+.resolved {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/*
+ * A number read back from the server, set in the mono face at the weight of a
+ * fact rather than of a hint, so it does not disappear into the bounds note
+ * printed above it.
+ */
+.figure {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/*
+ * The sign of a return, carried by colour on top of the `+`/`−` the formatter
+ * already writes. Gain and loss take the same two variables the bands and the
+ * repeat-spread marks use, so one return is never a different green from
+ * another.
+ */
+.figure.gain {
+  color: var(--live);
+}
+
+.figure.loss {
+  color: var(--seal);
+}
+
+/*
+ * The span the resolved bars were computed over, written once under both
+ * quantile cells. Muted and small like a `.hint`, but a block of its own so it
+ * spans the full panel instead of a grid track, and tucked up against the
+ * cells it qualifies rather than floating between them and the note below.
+ */
+.trainingspan {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 2px 0 0;
+}
